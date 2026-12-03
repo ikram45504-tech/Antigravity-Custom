@@ -19,9 +19,9 @@ class ProjectIntegrationsManagerTest {
             ProjectIntegrationBinding(
                 projectPath = "/storage/emulated/0/Projects/app-a",
                 github = GitHubProjectBinding("personal", "personal/app-a", "https://github.com/personal/app-a.git"),
-                vercel = VercelProjectBinding("v-acc", "team_1", "org_1", "prj_1", "app-a", injectEnv = true, syncMcp = true),
-                supabase = SupabaseProjectBinding("s-acc", "org_s", "ref_123", "app-a-db", "https://ref_123.supabase.co", "anon_abc", injectEnv = true, syncMcp = true),
-                cloudflare = CloudflarePagesBinding("c-acc", "cf_acc_1", "Main CF", "app-a-pages", "app-a", injectEnv = true, syncMcp = false)
+                vercelBindings = listOf(VercelProjectBinding("v-acc", "team_1", "org_1", "prj_1", "app-a", injectEnv = true, syncMcp = true)),
+                supabaseBindings = listOf(SupabaseProjectBinding("s-acc", "org_s", "ref_123", "app-a-db", "https://ref_123.supabase.co", "anon_abc", injectEnv = true, syncMcp = true)),
+                cloudflareBindings = listOf(CloudflarePagesBinding("c-acc", "cf_acc_1", "Main CF", "app-a-pages", "app-a", injectEnv = true, syncMcp = false))
             ),
             ProjectIntegrationBinding(
                 projectPath = "/storage/emulated/0/Projects/app-b",
@@ -61,9 +61,9 @@ class ProjectIntegrationsManagerTest {
     fun `buildRuntimeEnvFromBinding injects only bound enabled providers`() {
         val binding = ProjectIntegrationBinding(
             projectPath = "/projects/app-a",
-            vercel = VercelProjectBinding("v-acc", "", "org_1", "prj_1", "app-a", injectEnv = true),
-            supabase = SupabaseProjectBinding("s-acc", "", "ref_123", "app-a-db", "https://ref_123.supabase.co", "anon_abc", injectEnv = false),
-            cloudflare = CloudflarePagesBinding("c-acc", "cf_acc_1", "Main CF", "app-a-pages", "app-a", injectEnv = true)
+            vercelBindings = listOf(VercelProjectBinding("v-acc", "", "org_1", "prj_1", "app-a", injectEnv = true)),
+            supabaseBindings = listOf(SupabaseProjectBinding("s-acc", "", "ref_123", "app-a-db", "https://ref_123.supabase.co", "anon_abc", injectEnv = false)),
+            cloudflareBindings = listOf(CloudflarePagesBinding("c-acc", "cf_acc_1", "Main CF", "app-a-pages", "app-a", injectEnv = true))
         )
 
         val env = ProjectIntegrationsManager.buildRuntimeEnvFromBinding(binding, accountsById)
@@ -82,9 +82,8 @@ class ProjectIntegrationsManagerTest {
     fun `buildManagedMcpServersFromBinding emits bearer headers only when syncMcp is enabled`() {
         val binding = ProjectIntegrationBinding(
             projectPath = "/projects/app-a",
-            supabase = SupabaseProjectBinding("s-acc", "", "ref_123", "db", "https://ref_123.supabase.co", "", injectEnv = true, syncMcp = true),
-            vercel = VercelProjectBinding("v-acc", "", "org_1", "prj_1", "app-a", injectEnv = true, syncMcp = false),
-            cloudflare = null
+            supabaseBindings = listOf(SupabaseProjectBinding("s-acc", "", "ref_123", "db", "https://ref_123.supabase.co", "", injectEnv = true, syncMcp = true)),
+            vercelBindings = listOf(VercelProjectBinding("v-acc", "", "org_1", "prj_1", "app-a", injectEnv = true, syncMcp = false))
         )
 
         val servers = ProjectIntegrationsManager.buildManagedMcpServersFromBinding(binding, accountsById)
