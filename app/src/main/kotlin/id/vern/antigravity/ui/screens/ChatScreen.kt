@@ -25,7 +25,15 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
+import id.vern.antigravity.data.AttachedFile
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -226,6 +234,50 @@ fun ChatScreen(
     var showSettingsBottomSheet by remember { mutableStateOf(false) }
     var showSkillsDialog by remember { mutableStateOf(false) }
     var showPluginsDialog by remember { mutableStateOf(false) }
+    var previewImageAttachment by remember { mutableStateOf<AttachedFile?>(null) }
+    val coroutineScope = rememberCoroutineScope()
+
+    val openChatAttachment: (AttachedFile) -> Unit = { file ->
+        val isImage = file.mimeType.startsWith("image/") ||
+            file.name.endsWith(".png", ignoreCase = true) ||
+            file.name.endsWith(".jpg", ignoreCase = true) ||
+            file.name.endsWith(".jpeg", ignoreCase = true) ||
+            file.name.endsWith(".webp", ignoreCase = true) ||
+            file.name.endsWith(".gif", ignoreCase = true)
+        if (isImage) {
+            previewImageAttachment = file
+        } else {
+            val localFile = file.localPath?.let { File(it) }?.takeIf { it.exists() }
+            if (localFile != null) {
+                runCatching {
+                    val contentUri = androidx.core.content.FileProvider.getUriForFile(
+                        context,
+                        "${context.packageName}.fileprovider",
+                        localFile
+                    )
+                    val viewIntent = android.content.Intent(android.content.Intent.ACTION_VIEW).apply {
+                        setDataAndType(contentUri, file.mimeType.ifBlank { "*/*" })
+                        addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    context.startActivity(viewIntent)
+                }.onFailure {
+                    fileToOpenInEditor = localFile.absolutePath
+                    detailsBottomSheetTab = 3
+                    showDetailsBottomSheet = true
+                }
+            } else {
+                runCatching {
+                    val viewIntent = android.content.Intent(android.content.Intent.ACTION_VIEW).apply {
+                        setDataAndType(file.uri, file.mimeType.ifBlank { "*/*" })
+                        addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    context.startActivity(viewIntent)
+                }.onFailure {
+                    Toast.makeText(context, "Unable to open ${file.name}", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
     var settingsInitialPage by remember { mutableStateOf(SettingsPage.MAIN) }
     val listState = rememberLazyListState()
     val terminalReq by viewModel.openTerminalRequest.collectAsStateWithLifecycle()
@@ -695,7 +747,7 @@ fun ChatScreen(
     val lastMessageStepsCount = lastMessage?.steps?.size ?: 0
 
     LaunchedEffect(lastMessageContentLength, lastMessageThinkingLength, lastMessageStepsCount, isExecuting) {
-        if (isExecuting && messages.isNotEmpty() && !listState.isScrollInProgress) {
+        if (isExecuting && messages.isNotEmpty() && !listState.isScrollInProgress && !listState.canScrollForward) {
             kotlinx.coroutines.delay(200)
             runCatching {
                 listState.scrollToItem(messages.size)
@@ -1099,6 +1151,7 @@ fun ChatScreen(
                                             onProceedPlan = { msg ->
                                                 viewModel.proceedWithPlan(context, msg.id)
                                             },
+                                            onOpenAttachment = openChatAttachment,
                                             isExecuting = isExecuting
                                         )
                                     }
@@ -1127,6 +1180,7 @@ fun ChatScreen(
                                                 onProceedPlan = { msg ->
                                                     viewModel.proceedWithPlan(context, msg.id)
                                                 },
+                                                onOpenAttachment = openChatAttachment,
                                                 isPinnedExecuting = true,
                                                 isExecuting = isExecuting
                                             )
@@ -1151,6 +1205,7 @@ fun ChatScreen(
                                             onProceedPlan = { msg ->
                                                 viewModel.proceedWithPlan(context, msg.id)
                                             },
+                                            onOpenAttachment = openChatAttachment,
                                             isExecuting = isExecuting
                                         )
                                     }
@@ -1173,6 +1228,7 @@ fun ChatScreen(
                                             onProceedPlan = { msg ->
                                                 viewModel.proceedWithPlan(context, msg.id)
                                             },
+                                            onOpenAttachment = openChatAttachment,
                                             isExecuting = isExecuting
                                         )
                                     }
@@ -1180,6 +1236,42 @@ fun ChatScreen(
                                 item(key = "chat_bottom_anchor") {
                                     Spacer(modifier = Modifier.height(1.dp))
                                 }
+                            }
+                        }
+                    }
+
+                    if (isExecuting && messages.isNotEmpty() && listState.canScrollForward) {
+                        Surface(
+                            shape = RoundedCornerShape(20.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer,
+                            tonalElevation = 3.dp,
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .padding(end = 14.dp, bottom = 10.dp)
+                                .clip(RoundedCornerShape(20.dp))
+                                .clickable {
+                                    coroutineScope.launch {
+                                        runCatching { listState.animateScrollToItem(messages.size) }
+                                    }
+                                }
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.KeyboardArrowDown,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = "Live output",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
                             }
                         }
                     }
@@ -1590,6 +1682,81 @@ fun ChatScreen(
             viewModel = viewModel,
             onDismiss = { showPluginsDialog = false }
         )
+    }
+
+    previewImageAttachment?.let { imgFile ->
+        Dialog(
+            onDismissRequest = { previewImageAttachment = null },
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            var scale by remember(imgFile.id) { mutableStateOf(1f) }
+            var offsetX by remember(imgFile.id) { mutableStateOf(0f) }
+            var offsetY by remember(imgFile.id) { mutableStateOf(0f) }
+            val imageModel = imgFile.localPath?.takeIf { File(it).exists() }?.let { File(it) } ?: imgFile.uri
+
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.94f))
+                    .pointerInput(imgFile.id) {
+                        detectTransformGestures { _, pan, zoom, _ ->
+                            val newScale = (scale * zoom).coerceIn(1f, 5f)
+                            scale = newScale
+                            if (newScale > 1f) {
+                                offsetX += pan.x
+                                offsetY += pan.y
+                            } else {
+                                offsetX = 0f
+                                offsetY = 0f
+                            }
+                        }
+                    }
+            ) {
+                AsyncImage(
+                    model = imageModel,
+                    contentDescription = imgFile.name,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(16.dp)
+                        .graphicsLayer(
+                            scaleX = scale,
+                            scaleY = scale,
+                            translationX = offsetX,
+                            translationY = offsetY
+                        )
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .align(Alignment.TopCenter)
+                        .padding(horizontal = 16.dp, vertical = 20.dp)
+                ) {
+                    Text(
+                        text = imgFile.name,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f).padding(end = 12.dp)
+                    )
+                    IconButton(
+                        onClick = { previewImageAttachment = null },
+                        modifier = Modifier
+                            .size(36.dp)
+                            .background(Color.Black.copy(alpha = 0.55f), CircleShape)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = "Close",
+                            tint = Color.White
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 

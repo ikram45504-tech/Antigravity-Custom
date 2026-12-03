@@ -87,6 +87,7 @@ import androidx.compose.ui.window.DialogProperties
 import id.vern.antigravity.R
 import id.vern.antigravity.data.AgentExecutionStep
 import id.vern.antigravity.data.AgentStepKind
+import id.vern.antigravity.data.AttachedFile
 import id.vern.antigravity.data.ChatMessage
 import id.vern.antigravity.data.MessageRole
 import id.vern.antigravity.data.MessageStatus
@@ -105,6 +106,7 @@ fun ChatBubble(
     onOpenTerminal: (String) -> Unit = {},
     onUndoPrompt: (ChatMessage) -> Unit = {},
     onProceedPlan: (ChatMessage) -> Unit = {},
+    onOpenAttachment: (AttachedFile) -> Unit = {},
     isPinnedExecuting: Boolean = false,
     isExecuting: Boolean = false
 ) {
@@ -112,7 +114,11 @@ fun ChatBubble(
     val isUser = message.role == MessageRole.USER
 
     if (isUser) {
-        val isLongPrompt = isPinnedExecuting && (message.content.length > 80 || message.content.count { it == '\n' } >= 2)
+        val isLongPrompt = isPinnedExecuting && (
+            message.content.length > 80 ||
+                message.content.count { it == '\n' } >= 2 ||
+                message.attachments.size > 1
+            )
         var isExpanded by remember(message.id) { mutableStateOf(false) }
         var isSelectionEnabled by remember(message.id) { mutableStateOf(false) }
         val chevronRotation by animateFloatAsState(
@@ -141,101 +147,153 @@ fun ChatBubble(
                 tonalElevation = 1.dp
             ) {
                 Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
-                    if (message.attachments.isNotEmpty()) {
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.padding(bottom = 10.dp)
+                    if (isPinnedExecuting && isLongPrompt) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 6.dp)
                         ) {
-                            message.attachments.forEach { file ->
-                                val isImage = file.mimeType.startsWith("image/") ||
-                                    file.name.endsWith(".png", ignoreCase = true) ||
-                                    file.name.endsWith(".jpg", ignoreCase = true) ||
-                                    file.name.endsWith(".jpeg", ignoreCase = true) ||
-                                    file.name.endsWith(".webp", ignoreCase = true) ||
-                                    file.name.endsWith(".gif", ignoreCase = true)
+                            Text(
+                                text = if (isExpanded) "Active Prompt (scroll inside)" else "Active Prompt",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable { isExpanded = !isExpanded }
+                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                            ) {
+                                Text(
+                                    text = if (isExpanded) "Collapse" else "Expand",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = AntigravityBlue
+                                )
+                                Spacer(modifier = Modifier.width(2.dp))
+                                Icon(
+                                    imageVector = Icons.Default.KeyboardArrowDown,
+                                    contentDescription = stringResource(R.string.chat_expand_collapse),
+                                    tint = AntigravityBlue,
+                                    modifier = Modifier
+                                        .size(16.dp)
+                                        .rotate(chevronRotation)
+                                )
+                            }
+                        }
+                    }
 
-                                if (isImage) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(72.dp)
-                                            .clip(RoundedCornerShape(8.dp))
-                                            .border(
-                                                width = 1.dp,
-                                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
-                                                shape = RoundedCornerShape(8.dp)
-                                            )
-                                            .background(MaterialTheme.colorScheme.surfaceVariant),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        val imageModel = file.localPath?.let { File(it) } ?: file.uri
-                                        AsyncImage(
-                                            model = imageModel,
-                                            contentDescription = file.name,
-                                            contentScale = ContentScale.Crop,
-                                            modifier = Modifier.size(72.dp)
-                                        )
-                                    }
-                                } else {
-                                    Surface(
-                                        shape = RoundedCornerShape(8.dp),
-                                        color = MaterialTheme.colorScheme.surfaceVariant,
-                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
-                                    ) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                    val bodyScrollModifier = if (isPinnedExecuting && isLongPrompt && isExpanded) {
+                        Modifier
+                            .heightIn(max = 220.dp)
+                            .verticalScroll(rememberScrollState())
+                    } else {
+                        Modifier
+                    }
+
+                    Column(modifier = bodyScrollModifier) {
+                        if (message.attachments.isNotEmpty() && !(isPinnedExecuting && isLongPrompt && !isExpanded)) {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.padding(bottom = 10.dp)
+                            ) {
+                                message.attachments.forEach { file ->
+                                    val isImage = file.mimeType.startsWith("image/") ||
+                                        file.name.endsWith(".png", ignoreCase = true) ||
+                                        file.name.endsWith(".jpg", ignoreCase = true) ||
+                                        file.name.endsWith(".jpeg", ignoreCase = true) ||
+                                        file.name.endsWith(".webp", ignoreCase = true) ||
+                                        file.name.endsWith(".gif", ignoreCase = true)
+
+                                    if (isImage) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(72.dp)
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .border(
+                                                    width = 1.dp,
+                                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
+                                                    shape = RoundedCornerShape(8.dp)
+                                                )
+                                                .background(MaterialTheme.colorScheme.surfaceVariant)
+                                                .clickable { onOpenAttachment(file) },
+                                            contentAlignment = Alignment.Center
                                         ) {
-                                            Icon(
-                                                imageVector = Icons.AutoMirrored.Filled.InsertDriveFile,
-                                                contentDescription = null,
-                                                modifier = Modifier.size(14.dp),
-                                                tint = AntigravityBlue
+                                            val imageModel = file.localPath?.takeIf { File(it).exists() }?.let { File(it) } ?: file.uri
+                                            AsyncImage(
+                                                model = imageModel,
+                                                contentDescription = file.name,
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier.size(72.dp)
                                             )
-                                            Spacer(modifier = Modifier.width(5.dp))
-                                            Column {
-                                                Text(
-                                                    text = file.name,
-                                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
-                                                    color = MaterialTheme.colorScheme.onSurface,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                    modifier = Modifier.widthIn(max = 160.dp)
+                                        }
+                                    } else {
+                                        Surface(
+                                            shape = RoundedCornerShape(8.dp),
+                                            color = MaterialTheme.colorScheme.surfaceVariant,
+                                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .clickable { onOpenAttachment(file) }
+                                        ) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.AutoMirrored.Filled.InsertDriveFile,
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(14.dp),
+                                                    tint = AntigravityBlue
                                                 )
-                                                Text(
-                                                    text = file.formattedSize,
-                                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
-                                                )
+                                                Spacer(modifier = Modifier.width(5.dp))
+                                                Column {
+                                                    Text(
+                                                        text = file.name,
+                                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                                                        color = MaterialTheme.colorScheme.onSurface,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                        modifier = Modifier.widthIn(max = 160.dp)
+                                                    )
+                                                    Text(
+                                                        text = file.formattedSize,
+                                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+                                                    )
+                                                }
                                             }
                                         }
                                     }
                                 }
                             }
                         }
-                    }
 
-                    if (message.content.isNotBlank()) {
-                        if (isPinnedExecuting && isLongPrompt && !isExpanded) {
-                            Text(
-                                text = message.content,
-                                style = MaterialTheme.typography.bodySmall.copy(
+                        if (message.content.isNotBlank()) {
+                            if (isPinnedExecuting && isLongPrompt && !isExpanded) {
+                                Text(
+                                    text = message.content,
+                                    style = MaterialTheme.typography.bodySmall.copy(
+                                        fontSize = 12.sp,
+                                        lineHeight = 17.sp,
+                                        fontWeight = FontWeight.Normal
+                                    ),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            } else {
+                                MarkdownText(
+                                    markdown = message.content,
+                                    textColor = MaterialTheme.colorScheme.onSurface,
                                     fontSize = 12.sp,
                                     lineHeight = 17.sp,
-                                    fontWeight = FontWeight.Normal
-                                ),
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        } else {
-                            MarkdownText(
-                                markdown = message.content,
-                                textColor = MaterialTheme.colorScheme.onSurface,
-                                fontSize = 12.sp,
-                                lineHeight = 17.sp,
-                                selectable = isSelectionEnabled && message.status == MessageStatus.SENT
-                            )
+                                    selectable = isSelectionEnabled && message.status == MessageStatus.SENT
+                                )
+                            }
                         }
                     }
 

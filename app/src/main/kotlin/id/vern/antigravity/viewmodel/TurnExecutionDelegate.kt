@@ -437,11 +437,11 @@ class TurnExecutionDelegate {
 
         fun scheduleStreamFlush() {
             val now = System.currentTimeMillis()
-            if (now - lastStreamUpdateMs > 250L) {
+            if (now - lastStreamUpdateMs > 350L) {
                 flushStreamOutputNow()
             } else if (streamFlushJob?.isActive != true) {
                 streamFlushJob = CoroutineScope(turnCoroutineContext + Dispatchers.IO).launch {
-                    kotlinx.coroutines.delay(250L)
+                    kotlinx.coroutines.delay(350L)
                     flushStreamOutputNow()
                 }
             }
