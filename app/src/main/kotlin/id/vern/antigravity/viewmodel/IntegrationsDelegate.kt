@@ -449,17 +449,31 @@ class IntegrationsDelegate {
         activeWorkspacePath: String,
         scope: CoroutineScope
     ) {
-        val current = ProjectIntegrationsManager.getExactBinding(context, projectPath).vercel ?: return
+        if (ProjectIntegrationsManager.getExactBinding(context, projectPath).vercelBindings.isEmpty()) return
         scope.launch {
             withContext(Dispatchers.IO) {
-                ProjectIntegrationsManager.bindVercel(
-                    context,
-                    projectPath,
-                    current.copy(injectEnv = injectEnv, syncMcp = syncMcp)
-                )
+                ProjectIntegrationsManager.updateVercelToggles(context, projectPath, injectEnv, syncMcp)
                 ProjectIntegrationsManager.syncActiveWorkspaceMcp(context, activeWorkspacePath)
             }
             refresh(context, activeWorkspacePath, projectPath)
+        }
+    }
+
+    fun setActiveVercelProject(
+        context: Context,
+        projectPath: String,
+        projectId: String,
+        activeWorkspacePath: String,
+        scope: CoroutineScope,
+        onLog: (String, String, Boolean) -> Unit
+    ) {
+        scope.launch {
+            withContext(Dispatchers.IO) {
+                ProjectIntegrationsManager.setActiveVercel(context, projectPath, projectId)
+                ProjectIntegrationsManager.syncActiveWorkspaceMcp(context, activeWorkspacePath)
+            }
+            refresh(context, activeWorkspacePath, projectPath)
+            onLog("Vercel", "Set active Vercel project for ${File(projectPath).name}", false)
         }
     }
 
@@ -516,15 +530,17 @@ class IntegrationsDelegate {
         projectPath: String,
         activeWorkspacePath: String,
         scope: CoroutineScope,
-        onLog: (String, String, Boolean) -> Unit
+        onLog: (String, String, Boolean) -> Unit,
+        projectId: String? = null
     ) {
         scope.launch {
             withContext(Dispatchers.IO) {
-                ProjectIntegrationsManager.unbindVercel(context, projectPath)
+                ProjectIntegrationsManager.unbindVercel(context, projectPath, projectId)
                 ProjectIntegrationsManager.syncActiveWorkspaceMcp(context, activeWorkspacePath)
             }
             refresh(context, activeWorkspacePath, projectPath)
-            onLog("Vercel", "Unlinked Vercel from ${File(projectPath).name}", false)
+            val msg = if (projectId.isNullOrBlank()) "Unlinked all Vercel projects from ${File(projectPath).name}" else "Unlinked Vercel project from ${File(projectPath).name}"
+            onLog("Vercel", msg, false)
         }
     }
 
@@ -604,17 +620,31 @@ class IntegrationsDelegate {
         activeWorkspacePath: String,
         scope: CoroutineScope
     ) {
-        val current = ProjectIntegrationsManager.getExactBinding(context, projectPath).supabase ?: return
+        if (ProjectIntegrationsManager.getExactBinding(context, projectPath).supabaseBindings.isEmpty()) return
         scope.launch {
             withContext(Dispatchers.IO) {
-                ProjectIntegrationsManager.bindSupabase(
-                    context,
-                    projectPath,
-                    current.copy(injectEnv = injectEnv, syncMcp = syncMcp)
-                )
+                ProjectIntegrationsManager.updateSupabaseToggles(context, projectPath, injectEnv, syncMcp)
                 ProjectIntegrationsManager.syncActiveWorkspaceMcp(context, activeWorkspacePath)
             }
             refresh(context, activeWorkspacePath, projectPath)
+        }
+    }
+
+    fun setActiveSupabaseProject(
+        context: Context,
+        projectPath: String,
+        projectRef: String,
+        activeWorkspacePath: String,
+        scope: CoroutineScope,
+        onLog: (String, String, Boolean) -> Unit
+    ) {
+        scope.launch {
+            withContext(Dispatchers.IO) {
+                ProjectIntegrationsManager.setActiveSupabase(context, projectPath, projectRef)
+                ProjectIntegrationsManager.syncActiveWorkspaceMcp(context, activeWorkspacePath)
+            }
+            refresh(context, activeWorkspacePath, projectPath)
+            onLog("Supabase", "Set active Supabase project ($projectRef) for ${File(projectPath).name}", false)
         }
     }
 
@@ -658,15 +688,17 @@ class IntegrationsDelegate {
         projectPath: String,
         activeWorkspacePath: String,
         scope: CoroutineScope,
-        onLog: (String, String, Boolean) -> Unit
+        onLog: (String, String, Boolean) -> Unit,
+        projectRef: String? = null
     ) {
         scope.launch {
             withContext(Dispatchers.IO) {
-                ProjectIntegrationsManager.unbindSupabase(context, projectPath)
+                ProjectIntegrationsManager.unbindSupabase(context, projectPath, projectRef)
                 ProjectIntegrationsManager.syncActiveWorkspaceMcp(context, activeWorkspacePath)
             }
             refresh(context, activeWorkspacePath, projectPath)
-            onLog("Supabase", "Unlinked Supabase from ${File(projectPath).name}", false)
+            val msg = if (projectRef.isNullOrBlank()) "Unlinked all Supabase projects from ${File(projectPath).name}" else "Unlinked Supabase project ($projectRef) from ${File(projectPath).name}"
+            onLog("Supabase", msg, false)
         }
     }
 
@@ -784,17 +816,32 @@ class IntegrationsDelegate {
         activeWorkspacePath: String,
         scope: CoroutineScope
     ) {
-        val current = ProjectIntegrationsManager.getExactBinding(context, projectPath).cloudflare ?: return
+        if (ProjectIntegrationsManager.getExactBinding(context, projectPath).cloudflareBindings.isEmpty()) return
         scope.launch {
             withContext(Dispatchers.IO) {
-                ProjectIntegrationsManager.bindCloudflare(
-                    context,
-                    projectPath,
-                    current.copy(injectEnv = injectEnv, syncMcp = syncMcp)
-                )
+                ProjectIntegrationsManager.updateCloudflareToggles(context, projectPath, injectEnv, syncMcp)
                 ProjectIntegrationsManager.syncActiveWorkspaceMcp(context, activeWorkspacePath)
             }
             refresh(context, activeWorkspacePath, projectPath)
+        }
+    }
+
+    fun setActiveCloudflarePages(
+        context: Context,
+        projectPath: String,
+        cfAccountId: String,
+        pagesProjectName: String,
+        activeWorkspacePath: String,
+        scope: CoroutineScope,
+        onLog: (String, String, Boolean) -> Unit
+    ) {
+        scope.launch {
+            withContext(Dispatchers.IO) {
+                ProjectIntegrationsManager.setActiveCloudflare(context, projectPath, cfAccountId, pagesProjectName)
+                ProjectIntegrationsManager.syncActiveWorkspaceMcp(context, activeWorkspacePath)
+            }
+            refresh(context, activeWorkspacePath, projectPath)
+            onLog("Cloudflare", "Set active Pages ($pagesProjectName) for ${File(projectPath).name}", false)
         }
     }
 
@@ -803,15 +850,18 @@ class IntegrationsDelegate {
         projectPath: String,
         activeWorkspacePath: String,
         scope: CoroutineScope,
-        onLog: (String, String, Boolean) -> Unit
+        onLog: (String, String, Boolean) -> Unit,
+        cfAccountId: String? = null,
+        pagesProjectName: String? = null
     ) {
         scope.launch {
             withContext(Dispatchers.IO) {
-                ProjectIntegrationsManager.unbindCloudflare(context, projectPath)
+                ProjectIntegrationsManager.unbindCloudflare(context, projectPath, cfAccountId, pagesProjectName)
                 ProjectIntegrationsManager.syncActiveWorkspaceMcp(context, activeWorkspacePath)
             }
             refresh(context, activeWorkspacePath, projectPath)
-            onLog("Cloudflare", "Unlinked Cloudflare Pages from ${File(projectPath).name}", false)
+            val msg = if (pagesProjectName.isNullOrBlank()) "Unlinked all Cloudflare Pages from ${File(projectPath).name}" else "Unlinked Pages ($pagesProjectName) from ${File(projectPath).name}"
+            onLog("Cloudflare", msg, false)
         }
     }
 

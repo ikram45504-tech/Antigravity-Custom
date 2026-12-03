@@ -140,10 +140,28 @@ data class CloudflarePagesBinding(
 data class ProjectIntegrationBinding(
     val projectPath: String,
     val github: GitHubProjectBinding? = null,
-    val vercel: VercelProjectBinding? = null,
-    val supabase: SupabaseProjectBinding? = null,
-    val cloudflare: CloudflarePagesBinding? = null
+    val vercelBindings: List<VercelProjectBinding> = emptyList(),
+    val supabaseBindings: List<SupabaseProjectBinding> = emptyList(),
+    val cloudflareBindings: List<CloudflarePagesBinding> = emptyList()
 ) {
+    constructor(
+        projectPath: String,
+        github: GitHubProjectBinding? = null,
+        vercel: VercelProjectBinding? = null,
+        supabase: SupabaseProjectBinding? = null,
+        cloudflare: CloudflarePagesBinding? = null
+    ) : this(
+        projectPath = projectPath,
+        github = github,
+        vercelBindings = listOfNotNull(vercel),
+        supabaseBindings = listOfNotNull(supabase),
+        cloudflareBindings = listOfNotNull(cloudflare)
+    )
+
+    val vercel: VercelProjectBinding? get() = vercelBindings.firstOrNull()
+    val supabase: SupabaseProjectBinding? get() = supabaseBindings.firstOrNull()
+    val cloudflare: CloudflarePagesBinding? get() = cloudflareBindings.firstOrNull()
+
     val linkedCount: Int
-        get() = listOfNotNull(github, vercel, supabase, cloudflare).size
+        get() = listOfNotNull(github).size + vercelBindings.size + supabaseBindings.size + cloudflareBindings.size
 }

@@ -77,11 +77,10 @@ object ProjectIntegrationsManager {
                 )
             }
 
-            val vObj = obj.optJSONObject("vercel")
-            val vercel = vObj?.let {
+            fun parseVercel(it: JSONObject): VercelProjectBinding? {
                 val accId = it.optString("accountId").trim()
                 val projId = it.optString("projectId").trim()
-                if (accId.isBlank() || projId.isBlank()) null else VercelProjectBinding(
+                return if (accId.isBlank() || projId.isBlank()) null else VercelProjectBinding(
                     accountId = accId,
                     teamId = it.optString("teamId"),
                     orgId = it.optString("orgId"),
@@ -92,11 +91,10 @@ object ProjectIntegrationsManager {
                 )
             }
 
-            val sObj = obj.optJSONObject("supabase")
-            val supabase = sObj?.let {
+            fun parseSupabase(it: JSONObject): SupabaseProjectBinding? {
                 val accId = it.optString("accountId").trim()
                 val ref = it.optString("projectRef").trim()
-                if (accId.isBlank() || ref.isBlank()) null else SupabaseProjectBinding(
+                return if (accId.isBlank() || ref.isBlank()) null else SupabaseProjectBinding(
                     accountId = accId,
                     organizationId = it.optString("organizationId"),
                     projectRef = ref,
@@ -108,12 +106,11 @@ object ProjectIntegrationsManager {
                 )
             }
 
-            val cfObj = obj.optJSONObject("cloudflare")
-            val cloudflare = cfObj?.let {
+            fun parseCloudflare(it: JSONObject): CloudflarePagesBinding? {
                 val accId = it.optString("accountId").trim()
                 val cfAccId = it.optString("cfAccountId").trim()
                 val pagesName = it.optString("pagesProjectName").trim()
-                if (accId.isBlank() || cfAccId.isBlank() || pagesName.isBlank()) null else CloudflarePagesBinding(
+                return if (accId.isBlank() || cfAccId.isBlank() || pagesName.isBlank()) null else CloudflarePagesBinding(
                     accountId = accId,
                     cfAccountId = cfAccId,
                     cfAccountName = it.optString("cfAccountName"),
@@ -124,12 +121,48 @@ object ProjectIntegrationsManager {
                 )
             }
 
+            val vercelList = buildList {
+                val arrV = obj.optJSONArray("vercelBindings")
+                if (arrV != null) {
+                    for (j in 0 until arrV.length()) {
+                        arrV.optJSONObject(j)?.let(::parseVercel)?.let(::add)
+                    }
+                }
+                obj.optJSONObject("vercel")?.let(::parseVercel)?.let { single ->
+                    if (none { it.projectId == single.projectId }) add(0, single)
+                }
+            }.distinctBy { it.projectId }
+
+            val supabaseList = buildList {
+                val arrS = obj.optJSONArray("supabaseBindings")
+                if (arrS != null) {
+                    for (j in 0 until arrS.length()) {
+                        arrS.optJSONObject(j)?.let(::parseSupabase)?.let(::add)
+                    }
+                }
+                obj.optJSONObject("supabase")?.let(::parseSupabase)?.let { single ->
+                    if (none { it.projectRef == single.projectRef }) add(0, single)
+                }
+            }.distinctBy { it.projectRef }
+
+            val cloudflareList = buildList {
+                val arrC = obj.optJSONArray("cloudflareBindings")
+                if (arrC != null) {
+                    for (j in 0 until arrC.length()) {
+                        arrC.optJSONObject(j)?.let(::parseCloudflare)?.let(::add)
+                    }
+                }
+                obj.optJSONObject("cloudflare")?.let(::parseCloudflare)?.let { single ->
+                    if (none { it.cfAccountId == single.cfAccountId && it.pagesProjectName == single.pagesProjectName }) add(0, single)
+                }
+            }.distinctBy { "${it.cfAccountId}:${it.pagesProjectName}" }
+
             val binding = ProjectIntegrationBinding(
                 projectPath = path,
                 github = github,
-                vercel = vercel,
-                supabase = supabase,
-                cloudflare = cloudflare
+                vercelBindings = vercelList,
+                supabaseBindings = supabaseList,
+                cloudflareBindings = cloudflareList
             )
             if (binding.linkedCount > 0) {
                 list.add(binding)
@@ -151,39 +184,45 @@ object ProjectIntegrationsManager {
                             put("repoCloneUrl", gh.repoCloneUrl)
                         })
                     }
-                    b.vercel?.let { v ->
-                        put("vercel", JSONObject().apply {
-                            put("accountId", v.accountId)
-                            put("teamId", v.teamId)
-                            put("orgId", v.orgId)
-                            put("projectId", v.projectId)
-                            put("projectName", v.projectName)
-                            put("injectEnv", v.injectEnv)
-                            put("syncMcp", v.syncMcp)
-                        })
+                    fun vercelToJson(v: VercelProjectBinding) = JSONObject().apply {
+                        put("accountId", v.accountId)
+                        put("teamId", v.teamId)
+                        put("orgId", v.orgId)
+                        put("projectId", v.projectId)
+                        put("projectName", v.projectName)
+                        put("injectEnv", v.injectEnv)
+                        put("syncMcp", v.syncMcp)
                     }
-                    b.supabase?.let { s ->
-                        put("supabase", JSONObject().apply {
-                            put("accountId", s.accountId)
-                            put("organizationId", s.organizationId)
-                            put("projectRef", s.projectRef)
-                            put("projectName", s.projectName)
-                            put("apiUrl", s.apiUrl)
-                            put("anonKey", s.anonKey)
-                            put("injectEnv", s.injectEnv)
-                            put("syncMcp", s.syncMcp)
-                        })
+                    fun supabaseToJson(s: SupabaseProjectBinding) = JSONObject().apply {
+                        put("accountId", s.accountId)
+                        put("organizationId", s.organizationId)
+                        put("projectRef", s.projectRef)
+                        put("projectName", s.projectName)
+                        put("apiUrl", s.apiUrl)
+                        put("anonKey", s.anonKey)
+                        put("injectEnv", s.injectEnv)
+                        put("syncMcp", s.syncMcp)
                     }
-                    b.cloudflare?.let { cf ->
-                        put("cloudflare", JSONObject().apply {
-                            put("accountId", cf.accountId)
-                            put("cfAccountId", cf.cfAccountId)
-                            put("cfAccountName", cf.cfAccountName)
-                            put("pagesProjectName", cf.pagesProjectName)
-                            put("subdomain", cf.subdomain)
-                            put("injectEnv", cf.injectEnv)
-                            put("syncMcp", cf.syncMcp)
-                        })
+                    fun cloudflareToJson(cf: CloudflarePagesBinding) = JSONObject().apply {
+                        put("accountId", cf.accountId)
+                        put("cfAccountId", cf.cfAccountId)
+                        put("cfAccountName", cf.cfAccountName)
+                        put("pagesProjectName", cf.pagesProjectName)
+                        put("subdomain", cf.subdomain)
+                        put("injectEnv", cf.injectEnv)
+                        put("syncMcp", cf.syncMcp)
+                    }
+                    b.vercel?.let { put("vercel", vercelToJson(it)) }
+                    if (b.vercelBindings.isNotEmpty()) {
+                        put("vercelBindings", JSONArray().apply { b.vercelBindings.forEach { put(vercelToJson(it)) } })
+                    }
+                    b.supabase?.let { put("supabase", supabaseToJson(it)) }
+                    if (b.supabaseBindings.isNotEmpty()) {
+                        put("supabaseBindings", JSONArray().apply { b.supabaseBindings.forEach { put(supabaseToJson(it)) } })
+                    }
+                    b.cloudflare?.let { put("cloudflare", cloudflareToJson(it)) }
+                    if (b.cloudflareBindings.isNotEmpty()) {
+                        put("cloudflareBindings", JSONArray().apply { b.cloudflareBindings.forEach { put(cloudflareToJson(it)) } })
                     }
                 }
             )
@@ -277,28 +316,97 @@ object ProjectIntegrationsManager {
         updateProjectBinding(context, projectPath) { it.copy(github = null) }
     }
 
-    fun bindVercel(context: Context, projectPath: String, binding: VercelProjectBinding) {
-        updateProjectBinding(context, projectPath) { it.copy(vercel = binding) }
+    private fun <T> upsertBindingItem(list: List<T>, item: T, keyOf: (T) -> String): List<T> {
+        val key = keyOf(item)
+        val idx = list.indexOfFirst { keyOf(it) == key }
+        return if (idx >= 0) list.toMutableList().apply { set(idx, item) } else list + item
     }
 
-    fun unbindVercel(context: Context, projectPath: String) {
-        updateProjectBinding(context, projectPath) { it.copy(vercel = null) }
+    private fun <T> promoteBindingItem(list: List<T>, key: String, keyOf: (T) -> String): List<T> {
+        val target = list.firstOrNull { keyOf(it) == key } ?: return list
+        return listOf(target) + list.filterNot { keyOf(it) == key }
+    }
+
+    fun bindVercel(context: Context, projectPath: String, binding: VercelProjectBinding) {
+        updateProjectBinding(context, projectPath) {
+            it.copy(vercelBindings = upsertBindingItem(it.vercelBindings, binding) { b -> b.projectId })
+        }
+    }
+
+    fun setActiveVercel(context: Context, projectPath: String, projectId: String) {
+        updateProjectBinding(context, projectPath) {
+            it.copy(vercelBindings = promoteBindingItem(it.vercelBindings, projectId) { b -> b.projectId })
+        }
+    }
+
+    fun updateVercelToggles(context: Context, projectPath: String, injectEnv: Boolean, syncMcp: Boolean) {
+        updateProjectBinding(context, projectPath) {
+            it.copy(vercelBindings = it.vercelBindings.map { b -> b.copy(injectEnv = injectEnv, syncMcp = syncMcp) })
+        }
+    }
+
+    fun unbindVercel(context: Context, projectPath: String, projectId: String? = null) {
+        updateProjectBinding(context, projectPath) {
+            val remaining = if (projectId.isNullOrBlank()) emptyList() else it.vercelBindings.filterNot { b -> b.projectId == projectId }
+            it.copy(vercelBindings = remaining)
+        }
     }
 
     fun bindSupabase(context: Context, projectPath: String, binding: SupabaseProjectBinding) {
-        updateProjectBinding(context, projectPath) { it.copy(supabase = binding) }
+        updateProjectBinding(context, projectPath) {
+            it.copy(supabaseBindings = upsertBindingItem(it.supabaseBindings, binding) { b -> b.projectRef })
+        }
     }
 
-    fun unbindSupabase(context: Context, projectPath: String) {
-        updateProjectBinding(context, projectPath) { it.copy(supabase = null) }
+    fun setActiveSupabase(context: Context, projectPath: String, projectRef: String) {
+        updateProjectBinding(context, projectPath) {
+            it.copy(supabaseBindings = promoteBindingItem(it.supabaseBindings, projectRef) { b -> b.projectRef })
+        }
+    }
+
+    fun updateSupabaseToggles(context: Context, projectPath: String, injectEnv: Boolean, syncMcp: Boolean) {
+        updateProjectBinding(context, projectPath) {
+            it.copy(supabaseBindings = it.supabaseBindings.map { b -> b.copy(injectEnv = injectEnv, syncMcp = syncMcp) })
+        }
+    }
+
+    fun unbindSupabase(context: Context, projectPath: String, projectRef: String? = null) {
+        updateProjectBinding(context, projectPath) {
+            val remaining = if (projectRef.isNullOrBlank()) emptyList() else it.supabaseBindings.filterNot { b -> b.projectRef == projectRef }
+            it.copy(supabaseBindings = remaining)
+        }
     }
 
     fun bindCloudflare(context: Context, projectPath: String, binding: CloudflarePagesBinding) {
-        updateProjectBinding(context, projectPath) { it.copy(cloudflare = binding) }
+        updateProjectBinding(context, projectPath) {
+            it.copy(cloudflareBindings = upsertBindingItem(it.cloudflareBindings, binding) { b -> "${b.cfAccountId}:${b.pagesProjectName}" })
+        }
     }
 
-    fun unbindCloudflare(context: Context, projectPath: String) {
-        updateProjectBinding(context, projectPath) { it.copy(cloudflare = null) }
+    fun setActiveCloudflare(context: Context, projectPath: String, cfAccountId: String, pagesProjectName: String) {
+        val targetKey = "$cfAccountId:$pagesProjectName"
+        updateProjectBinding(context, projectPath) {
+            it.copy(cloudflareBindings = promoteBindingItem(it.cloudflareBindings, targetKey) { b -> "${b.cfAccountId}:${b.pagesProjectName}" })
+        }
+    }
+
+    fun updateCloudflareToggles(context: Context, projectPath: String, injectEnv: Boolean, syncMcp: Boolean) {
+        updateProjectBinding(context, projectPath) {
+            it.copy(cloudflareBindings = it.cloudflareBindings.map { b -> b.copy(injectEnv = injectEnv, syncMcp = syncMcp) })
+        }
+    }
+
+    fun unbindCloudflare(context: Context, projectPath: String, cfAccountId: String? = null, pagesProjectName: String? = null) {
+        updateProjectBinding(context, projectPath) {
+            val remaining = if (pagesProjectName.isNullOrBlank()) {
+                emptyList()
+            } else {
+                it.cloudflareBindings.filterNot { b ->
+                    b.pagesProjectName == pagesProjectName && (cfAccountId.isNullOrBlank() || b.cfAccountId == cfAccountId)
+                }
+            }
+            it.copy(cloudflareBindings = remaining)
+        }
     }
 
     fun removeProjectBindings(context: Context, projectPath: String) {
@@ -317,9 +425,9 @@ object ProjectIntegrationsManager {
         synchronized(lock) {
             val updated = readAllInternal(context).mapNotNull { b ->
                 val cleaned = b.copy(
-                    vercel = b.vercel?.takeUnless { it.accountId == accountId },
-                    supabase = b.supabase?.takeUnless { it.accountId == accountId },
-                    cloudflare = b.cloudflare?.takeUnless { it.accountId == accountId }
+                    vercelBindings = b.vercelBindings.filterNot { it.accountId == accountId },
+                    supabaseBindings = b.supabaseBindings.filterNot { it.accountId == accountId },
+                    cloudflareBindings = b.cloudflareBindings.filterNot { it.accountId == accountId }
                 )
                 cleaned.takeIf { it.linkedCount > 0 }
             }
@@ -349,7 +457,8 @@ object ProjectIntegrationsManager {
         if (binding == null) return emptyMap()
         val env = LinkedHashMap<String, String>()
 
-        binding.vercel?.takeIf { it.injectEnv }?.let { v ->
+        val enabledVercel = binding.vercelBindings.filter { it.injectEnv }
+        enabledVercel.firstOrNull()?.let { v ->
             val acc = accountsById[v.accountId]
             if (acc != null && acc.provider == CloudProvider.VERCEL && acc.token.isNotBlank()) {
                 env["VERCEL_TOKEN"] = acc.token
@@ -360,8 +469,25 @@ object ProjectIntegrationsManager {
                 }
             }
         }
+        val validVercel = enabledVercel.filter {
+            val acc = accountsById[it.accountId]
+            acc != null && acc.provider == CloudProvider.VERCEL && acc.token.isNotBlank()
+        }
+        if (validVercel.size > 1) {
+            env["VERCEL_PROJECTS"] = validVercel.joinToString(",") { it.projectName }
+            validVercel.forEachIndexed { index, v ->
+                val n = index + 1
+                val acc = accountsById[v.accountId]!!
+                env["VERCEL_PROJECT_${n}_ID"] = v.projectId
+                env["VERCEL_PROJECT_${n}_NAME"] = v.projectName
+                env["VERCEL_PROJECT_${n}_TOKEN"] = acc.token
+                val effectiveOrg = v.orgId.ifBlank { v.teamId }
+                if (effectiveOrg.isNotBlank()) env["VERCEL_PROJECT_${n}_ORG_ID"] = effectiveOrg
+            }
+        }
 
-        binding.supabase?.takeIf { it.injectEnv }?.let { s ->
+        val enabledSupabase = binding.supabaseBindings.filter { it.injectEnv }
+        enabledSupabase.firstOrNull()?.let { s ->
             val acc = accountsById[s.accountId]
             if (acc != null && acc.provider == CloudProvider.SUPABASE && acc.token.isNotBlank()) {
                 env["SUPABASE_ACCESS_TOKEN"] = acc.token
@@ -376,13 +502,44 @@ object ProjectIntegrationsManager {
                 }
             }
         }
+        val validSupabase = enabledSupabase.filter {
+            val acc = accountsById[it.accountId]
+            acc != null && acc.provider == CloudProvider.SUPABASE && acc.token.isNotBlank()
+        }
+        if (validSupabase.size > 1) {
+            env["SUPABASE_PROJECTS"] = validSupabase.joinToString(",") { it.projectRef }
+            validSupabase.forEachIndexed { index, s ->
+                val n = index + 1
+                val acc = accountsById[s.accountId]!!
+                env["SUPABASE_PROJECT_${n}_REF"] = s.projectRef
+                env["SUPABASE_PROJECT_${n}_NAME"] = s.projectName
+                env["SUPABASE_PROJECT_${n}_TOKEN"] = acc.token
+                if (s.apiUrl.isNotBlank()) env["SUPABASE_PROJECT_${n}_URL"] = s.apiUrl
+                if (s.anonKey.isNotBlank()) env["SUPABASE_PROJECT_${n}_ANON_KEY"] = s.anonKey
+            }
+        }
 
-        binding.cloudflare?.takeIf { it.injectEnv }?.let { cf ->
+        val enabledCloudflare = binding.cloudflareBindings.filter { it.injectEnv }
+        enabledCloudflare.firstOrNull()?.let { cf ->
             val acc = accountsById[cf.accountId]
             if (acc != null && acc.provider == CloudProvider.CLOUDFLARE && acc.token.isNotBlank()) {
                 env["CLOUDFLARE_API_TOKEN"] = acc.token
                 env["CLOUDFLARE_ACCOUNT_ID"] = cf.cfAccountId
                 env["CF_PAGES_PROJECT_NAME"] = cf.pagesProjectName
+            }
+        }
+        val validCloudflare = enabledCloudflare.filter {
+            val acc = accountsById[it.accountId]
+            acc != null && acc.provider == CloudProvider.CLOUDFLARE && acc.token.isNotBlank()
+        }
+        if (validCloudflare.size > 1) {
+            env["CF_PAGES_PROJECTS"] = validCloudflare.joinToString(",") { it.pagesProjectName }
+            validCloudflare.forEachIndexed { index, cf ->
+                val n = index + 1
+                val acc = accountsById[cf.accountId]!!
+                env["CF_PAGES_PROJECT_${n}_NAME"] = cf.pagesProjectName
+                env["CF_PAGES_PROJECT_${n}_ACCOUNT_ID"] = cf.cfAccountId
+                env["CF_PAGES_PROJECT_${n}_TOKEN"] = acc.token
             }
         }
 

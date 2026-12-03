@@ -29,6 +29,7 @@ import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.LinkOff
@@ -301,9 +302,12 @@ private fun ProjectSelectorSummaryCard(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                IntegrationStatusChip("Vercel", binding.vercel != null)
-                IntegrationStatusChip("Supabase", binding.supabase != null)
-                IntegrationStatusChip("CF Pages", binding.cloudflare != null)
+                val vercelLabel = if (binding.vercelBindings.size > 1) "Vercel (${binding.vercelBindings.size})" else "Vercel"
+                val supabaseLabel = if (binding.supabaseBindings.size > 1) "Supabase (${binding.supabaseBindings.size})" else "Supabase"
+                val cfLabel = if (binding.cloudflareBindings.size > 1) "CF Pages (${binding.cloudflareBindings.size})" else "CF Pages"
+                IntegrationStatusChip(vercelLabel, binding.vercelBindings.isNotEmpty())
+                IntegrationStatusChip(supabaseLabel, binding.supabaseBindings.isNotEmpty())
+                IntegrationStatusChip(cfLabel, binding.cloudflareBindings.isNotEmpty())
             }
         }
     }
@@ -332,6 +336,89 @@ private fun IntegrationStatusChip(label: String, isLinked: Boolean) {
                 color = if (isLinked) AntigravityGreen else MaterialTheme.colorScheme.onSurfaceVariant,
                 fontWeight = FontWeight.Medium
             )
+        }
+    }
+}
+
+private fun formatPagesDevHost(subdomain: String): String {
+    val clean = subdomain.trim().removePrefix("https://").removePrefix("http://").trimEnd('/')
+    if (clean.isBlank()) return ""
+    return if (clean.endsWith(".pages.dev", ignoreCase = true)) clean else "$clean.pages.dev"
+}
+
+@Composable
+private fun LinkedBindingItemCard(
+    title: String,
+    subtitle: String,
+    isActive: Boolean,
+    onSetActive: () -> Unit,
+    onUnlink: () -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(8.dp),
+        color = if (isActive) AntigravityGreen.copy(alpha = 0.09f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (isActive) AntigravityGreen.copy(alpha = 0.45f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+        ),
+        modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth().padding(start = 10.dp, end = 4.dp, top = 6.dp, bottom = 6.dp)
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (isActive) AntigravityGreen else MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (isActive) {
+                        Surface(
+                            shape = RoundedCornerShape(4.dp),
+                            color = AntigravityGreen.copy(alpha = 0.18f)
+                        ) {
+                            Text(
+                                text = "ACTIVE",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = AntigravityGreen,
+                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                            )
+                        }
+                    }
+                }
+                if (subtitle.isNotBlank()) {
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+            if (!isActive) {
+                TextButton(
+                    onClick = onSetActive,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                ) {
+                    Text("Set Active", fontSize = 11.sp)
+                }
+            }
+            IconButton(onClick = onUnlink, modifier = Modifier.size(32.dp)) {
+                Icon(
+                    imageVector = Icons.Default.Close,
+                    contentDescription = "Unlink",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
         }
     }
 }
@@ -591,27 +678,38 @@ private fun VercelTabContent(
     var showTeamPicker by remember(effectiveProjectPath) { mutableStateOf(false) }
     var deploymentsDialogProject by remember(effectiveProjectPath) { mutableStateOf<VercelProjectItem?>(null) }
 
-    val bound = binding.vercel
+    val boundList = binding.vercelBindings
+    val bound = boundList.firstOrNull()
+    val accountsById = remember(accounts) { accounts.associateBy { it.id } }
     SettingsCard {
         Column(modifier = Modifier.padding(14.dp)) {
-            Text("Project Binding", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+            val headerText = if (boundList.size > 1) "Project Binding (${boundList.size} Linked)" else "Project Binding"
+            Text(headerText, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
             Spacer(modifier = Modifier.height(6.dp))
             if (bound != null) {
-                Text(
-                    text = "Linked: ${bound.projectName}",
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = AntigravityGreen
-                )
-                Text(
-                    text = "Project ID: ${bound.projectId}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                boundList.forEachIndexed { idx, item ->
+                    val accLabel = accountsById[item.accountId]?.label?.takeIf { it.isNotBlank() }
+                    val sub = listOfNotNull(accLabel, "ID: ${item.projectId}").joinToString(" • ")
+                    LinkedBindingItemCard(
+                        title = item.projectName,
+                        subtitle = sub,
+                        isActive = idx == 0,
+                        onSetActive = {
+                            viewModel.setActiveVercelProject(context, effectiveProjectPath, item.projectId)
+                        },
+                        onUnlink = {
+                            viewModel.unbindVercelFromProject(context, effectiveProjectPath, item.projectId)
+                        }
+                    )
+                }
                 Spacer(modifier = Modifier.height(8.dp))
                 BindingToggleRow(
                     title = "Inject VERCEL_* Env Vars",
-                    subtitle = "Expose VERCEL_TOKEN, VERCEL_ORG_ID, VERCEL_PROJECT_ID to this project's shell & agent.",
+                    subtitle = if (boundList.size > 1) {
+                        "Expose active VERCEL_* vars + VERCEL_PROJECT_1..${boundList.size}_* for all linked projects."
+                    } else {
+                        "Expose VERCEL_TOKEN, VERCEL_ORG_ID, VERCEL_PROJECT_ID to this project's shell & agent."
+                    },
                     checked = bound.injectEnv,
                     onCheckedChange = {
                         viewModel.updateVercelIntegrationToggles(context, effectiveProjectPath, it, bound.syncMcp)
@@ -662,7 +760,7 @@ private fun VercelTabContent(
                     border = BorderStroke(1.dp, AntigravityRed.copy(alpha = 0.4f)),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("Unlink Vercel from Project")
+                    Text(if (boundList.size > 1) "Unlink All Vercel Projects" else "Unlink Vercel from Project")
                 }
             } else {
                 Text(
@@ -857,27 +955,38 @@ private fun SupabaseTabContent(
     var searchQuery by remember(effectiveProjectPath) { mutableStateOf("") }
     var includeServiceRole by remember(effectiveProjectPath) { mutableStateOf(false) }
 
-    val bound = binding.supabase
+    val boundList = binding.supabaseBindings
+    val bound = boundList.firstOrNull()
+    val accountsById = remember(accounts) { accounts.associateBy { it.id } }
     SettingsCard {
         Column(modifier = Modifier.padding(14.dp)) {
-            Text("Project Binding", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+            val headerText = if (boundList.size > 1) "Project Binding (${boundList.size} Linked)" else "Project Binding"
+            Text(headerText, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
             Spacer(modifier = Modifier.height(6.dp))
             if (bound != null) {
-                Text(
-                    text = "Linked: ${bound.projectName} (${bound.projectRef})",
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = AntigravityGreen
-                )
-                Text(
-                    text = bound.apiUrl,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                boundList.forEachIndexed { idx, item ->
+                    val accLabel = accountsById[item.accountId]?.label?.takeIf { it.isNotBlank() }
+                    val sub = listOfNotNull(accLabel, item.projectRef, item.apiUrl).joinToString(" • ")
+                    LinkedBindingItemCard(
+                        title = item.projectName,
+                        subtitle = sub,
+                        isActive = idx == 0,
+                        onSetActive = {
+                            viewModel.setActiveSupabaseProject(context, effectiveProjectPath, item.projectRef)
+                        },
+                        onUnlink = {
+                            viewModel.unbindSupabaseFromProject(context, effectiveProjectPath, item.projectRef)
+                        }
+                    )
+                }
                 Spacer(modifier = Modifier.height(8.dp))
                 BindingToggleRow(
                     title = "Inject SUPABASE_* Env Vars",
-                    subtitle = "Expose SUPABASE_ACCESS_TOKEN, SUPABASE_PROJECT_REF, SUPABASE_URL, SUPABASE_ANON_KEY.",
+                    subtitle = if (boundList.size > 1) {
+                        "Expose active SUPABASE_* vars + SUPABASE_PROJECT_1..${boundList.size}_* for all linked projects."
+                    } else {
+                        "Expose SUPABASE_ACCESS_TOKEN, SUPABASE_PROJECT_REF, SUPABASE_URL, SUPABASE_ANON_KEY."
+                    },
                     checked = bound.injectEnv,
                     onCheckedChange = {
                         viewModel.updateSupabaseIntegrationToggles(context, effectiveProjectPath, it, bound.syncMcp)
@@ -919,7 +1028,7 @@ private fun SupabaseTabContent(
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = AntigravityRed),
                         border = BorderStroke(1.dp, AntigravityRed.copy(alpha = 0.4f))
                     ) {
-                        Text("Unlink")
+                        Text(if (boundList.size > 1) "Unlink All" else "Unlink")
                     }
                 }
             } else {
@@ -1060,29 +1169,40 @@ private fun CloudflarePagesTabContent(
     var showCfAccountPicker by remember(effectiveProjectPath) { mutableStateOf(false) }
     var deploymentsDialogProject by remember(effectiveProjectPath) { mutableStateOf<CloudflarePagesProjectItem?>(null) }
 
-    val bound = binding.cloudflare
+    val boundList = binding.cloudflareBindings
+    val bound = boundList.firstOrNull()
+    val accountsById = remember(accounts) { accounts.associateBy { it.id } }
     SettingsCard {
         Column(modifier = Modifier.padding(14.dp)) {
-            Text("Project Binding", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+            val headerText = if (boundList.size > 1) "Project Binding (${boundList.size} Linked)" else "Project Binding"
+            Text(headerText, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
             Spacer(modifier = Modifier.height(6.dp))
             if (bound != null) {
-                Text(
-                    text = "Linked Pages: ${bound.pagesProjectName}",
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = AntigravityGreen
-                )
-                val subText = listOfNotNull(
-                    bound.cfAccountName.takeIf { it.isNotBlank() },
-                    bound.subdomain.takeIf { it.isNotBlank() }?.let { "$it.pages.dev" }
-                ).joinToString(" • ")
-                if (subText.isNotBlank()) {
-                    Text(subText, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                boundList.forEachIndexed { idx, item ->
+                    val accLabel = accountsById[item.accountId]?.label?.takeIf { it.isNotBlank() }
+                        ?: item.cfAccountName.takeIf { it.isNotBlank() }
+                    val host = formatPagesDevHost(item.subdomain)
+                    val subText = listOfNotNull(accLabel, host.takeIf { it.isNotBlank() }).joinToString(" • ")
+                    LinkedBindingItemCard(
+                        title = item.pagesProjectName,
+                        subtitle = subText,
+                        isActive = idx == 0,
+                        onSetActive = {
+                            viewModel.setActiveCloudflarePages(context, effectiveProjectPath, item.cfAccountId, item.pagesProjectName)
+                        },
+                        onUnlink = {
+                            viewModel.unbindCloudflareFromProject(context, effectiveProjectPath, item.cfAccountId, item.pagesProjectName)
+                        }
+                    )
                 }
                 Spacer(modifier = Modifier.height(8.dp))
                 BindingToggleRow(
                     title = "Inject CLOUDFLARE_* Env Vars",
-                    subtitle = "Expose CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID, CF_PAGES_PROJECT_NAME for wrangler.",
+                    subtitle = if (boundList.size > 1) {
+                        "Expose active CLOUDFLARE_* vars + CF_PAGES_PROJECT_1..${boundList.size}_* for all linked Pages."
+                    } else {
+                        "Expose CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID, CF_PAGES_PROJECT_NAME for wrangler."
+                    },
                     checked = bound.injectEnv,
                     onCheckedChange = {
                         viewModel.updateCloudflareIntegrationToggles(context, effectiveProjectPath, it, bound.syncMcp)
@@ -1103,7 +1223,7 @@ private fun CloudflarePagesTabContent(
                     border = BorderStroke(1.dp, AntigravityRed.copy(alpha = 0.4f)),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("Unlink Cloudflare Pages from Project")
+                    Text(if (boundList.size > 1) "Unlink All Cloudflare Pages" else "Unlink Cloudflare Pages from Project")
                 }
             } else {
                 Text(
@@ -1216,7 +1336,7 @@ private fun CloudflarePagesTabContent(
                             Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                                 Text(proj.name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
                                 val sub = listOfNotNull(
-                                    proj.subdomain.takeIf { it.isNotBlank() }?.let { "$it.pages.dev" },
+                                    formatPagesDevHost(proj.subdomain).takeIf { it.isNotBlank() },
                                     proj.productionBranch.takeIf { it.isNotBlank() },
                                     proj.latestDeploymentState.takeIf { it.isNotBlank() }
                                 ).joinToString(" • ")

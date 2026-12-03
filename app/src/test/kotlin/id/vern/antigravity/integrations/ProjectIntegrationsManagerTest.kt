@@ -95,4 +95,46 @@ class ProjectIntegrationsManagerTest {
         assertNull(servers[ProjectIntegrationsManager.MCP_KEY_VERCEL])
         assertNull(servers[ProjectIntegrationsManager.MCP_KEY_CLOUDFLARE])
     }
+
+    @Test
+    fun `multi-bindings round-trip and inject indexed env vars alongside active primary`() {
+        val multiAccounts = accountsById + (
+            "c-acc-2" to CloudAccount("c-acc-2", CloudProvider.CLOUDFLARE, "Second CF", "cf2", "cf_tok_2")
+        )
+        val original = ProjectIntegrationBinding(
+            projectPath = "/projects/multi-saas",
+            vercelBindings = listOf(
+                VercelProjectBinding("v-acc", "", "org_1", "prj_1", "web", injectEnv = true),
+                VercelProjectBinding("v-acc", "", "org_1", "prj_2", "admin", injectEnv = true)
+            ),
+            supabaseBindings = listOf(
+                SupabaseProjectBinding("s-acc", "", "ref_1", "main-db", "https://ref_1.supabase.co", "anon_1", injectEnv = true),
+                SupabaseProjectBinding("s-acc", "", "ref_2", "logs-db", "https://ref_2.supabase.co", "anon_2", injectEnv = true)
+            ),
+            cloudflareBindings = listOf(
+                CloudflarePagesBinding("c-acc", "cf_acc_1", "Main CF", "travelhisab-pk-saas", "travelhisab-pk-saas.pages.dev", injectEnv = true),
+                CloudflarePagesBinding("c-acc-2", "cf_acc_2", "Second CF", "travelhisab-admin", "travelhisab-admin", injectEnv = true)
+            )
+        )
+
+        val json = ProjectIntegrationsManager.serializeBindingsJson(listOf(original))
+        val parsed = ProjectIntegrationsManager.parseBindingsJson(json)
+        assertEquals(1, parsed.size)
+        assertEquals(2, parsed[0].vercelBindings.size)
+        assertEquals(2, parsed[0].supabaseBindings.size)
+        assertEquals(2, parsed[0].cloudflareBindings.size)
+        assertEquals("travelhisab-pk-saas", parsed[0].cloudflare?.pagesProjectName)
+        assertEquals("travelhisab-admin", parsed[0].cloudflareBindings[1].pagesProjectName)
+
+        val env = ProjectIntegrationsManager.buildRuntimeEnvFromBinding(parsed[0], multiAccounts)
+        assertEquals("cf_tok_1", env["CLOUDFLARE_API_TOKEN"])
+        assertEquals("travelhisab-pk-saas", env["CF_PAGES_PROJECT_NAME"])
+        assertEquals("travelhisab-pk-saas,travelhisab-admin", env["CF_PAGES_PROJECTS"])
+        assertEquals("travelhisab-pk-saas", env["CF_PAGES_PROJECT_1_NAME"])
+        assertEquals("cf_tok_1", env["CF_PAGES_PROJECT_1_TOKEN"])
+        assertEquals("travelhisab-admin", env["CF_PAGES_PROJECT_2_NAME"])
+        assertEquals("cf_tok_2", env["CF_PAGES_PROJECT_2_TOKEN"])
+        assertEquals("web,admin", env["VERCEL_PROJECTS"])
+        assertEquals("ref_1,ref_2", env["SUPABASE_PROJECTS"])
+    }
 }

@@ -1373,8 +1373,11 @@ class AntigravityViewModel : ViewModel() {
     fun writeVercelProjectJson(context: Context, projectPath: String, orgId: String, projectId: String) =
         integrationsDelegate.writeVercelProjectJson(context, projectPath, orgId, projectId, ::addLog)
 
-    fun unbindVercelFromProject(context: Context, projectPath: String) =
-        integrationsDelegate.unbindVercelFromProject(context, projectPath, workspacePath.value, viewModelScope, ::addLog)
+    fun setActiveVercelProject(context: Context, projectPath: String, projectId: String) =
+        integrationsDelegate.setActiveVercelProject(context, projectPath, projectId, workspacePath.value, viewModelScope, ::addLog)
+
+    fun unbindVercelFromProject(context: Context, projectPath: String, projectId: String? = null) =
+        integrationsDelegate.unbindVercelFromProject(context, projectPath, workspacePath.value, viewModelScope, ::addLog, projectId)
 
     fun loadSupabaseProjects(context: Context, accountId: String) =
         integrationsDelegate.loadSupabaseProjects(context, accountId, viewModelScope, ::addLog)
@@ -1404,8 +1407,11 @@ class AntigravityViewModel : ViewModel() {
         context, projectPath, accountId, projectRef, apiUrl, includeServiceRole, viewModelScope, ::addLog
     )
 
-    fun unbindSupabaseFromProject(context: Context, projectPath: String) =
-        integrationsDelegate.unbindSupabaseFromProject(context, projectPath, workspacePath.value, viewModelScope, ::addLog)
+    fun setActiveSupabaseProject(context: Context, projectPath: String, projectRef: String) =
+        integrationsDelegate.setActiveSupabaseProject(context, projectPath, projectRef, workspacePath.value, viewModelScope, ::addLog)
+
+    fun unbindSupabaseFromProject(context: Context, projectPath: String, projectRef: String? = null) =
+        integrationsDelegate.unbindSupabaseFromProject(context, projectPath, workspacePath.value, viewModelScope, ::addLog, projectRef)
 
     fun loadCloudflarePages(context: Context, accountId: String, cfAccountId: String? = null) =
         integrationsDelegate.loadCloudflarePages(context, accountId, cfAccountId, viewModelScope, ::addLog)
@@ -1429,8 +1435,11 @@ class AntigravityViewModel : ViewModel() {
     fun updateCloudflareIntegrationToggles(context: Context, projectPath: String, injectEnv: Boolean, syncMcp: Boolean) =
         integrationsDelegate.updateCloudflareToggles(context, projectPath, injectEnv, syncMcp, workspacePath.value, viewModelScope)
 
-    fun unbindCloudflareFromProject(context: Context, projectPath: String) =
-        integrationsDelegate.unbindCloudflareFromProject(context, projectPath, workspacePath.value, viewModelScope, ::addLog)
+    fun setActiveCloudflarePages(context: Context, projectPath: String, cfAccountId: String, pagesProjectName: String) =
+        integrationsDelegate.setActiveCloudflarePages(context, projectPath, cfAccountId, pagesProjectName, workspacePath.value, viewModelScope, ::addLog)
+
+    fun unbindCloudflareFromProject(context: Context, projectPath: String, cfAccountId: String? = null, pagesProjectName: String? = null) =
+        integrationsDelegate.unbindCloudflareFromProject(context, projectPath, workspacePath.value, viewModelScope, ::addLog, cfAccountId, pagesProjectName)
 
     fun refreshCloudCliStatus(context: Context) =
         integrationsDelegate.refreshCliStatus(context)
