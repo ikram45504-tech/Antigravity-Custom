@@ -258,6 +258,10 @@ class TurnExecutionDelegate {
             detail: String,
             options: List<InteractionOption>
         ): String? = null
+        suspend fun requestElicitationForm(
+            message: String,
+            fields: List<id.vern.antigravity.data.ElicitationQuestionField>
+        ): Map<String, Any?>? = null
         fun onModelLimitReached(prompt: String, reason: String) {}
     }
 
@@ -386,9 +390,7 @@ class TurnExecutionDelegate {
         var authRequired = false
 
         val trimmedPrompt = prompt.trimStart()
-        val isInteractiveSlash = trimmedPrompt.startsWith("/grill-me", ignoreCase = true) ||
-            trimmedPrompt.startsWith("/automation", ignoreCase = true) ||
-            prompt.contains(" /grill-me", ignoreCase = true)
+        val isInteractiveSlash = containsInteractiveSlashCommand(prompt)
         val isReadOnlyCliCmd = listOf(
             "/help", "/usage", "/quota", "/skills", "/permissions", "/hooks",
             "/agents", "/config", "/settings", "/credits", "/changelog", "/effort", "/model", "/plugin"
@@ -1068,6 +1070,11 @@ class TurnExecutionDelegate {
         outputSb: StringBuilder
     ): Pair<String?, Int>? = withContext(Dispatchers.IO) {
         val acpArgs = mutableListOf<String>()
+        val currentSec = callbacks.securityPreset().lowercase()
+        val isAutoOrTurbo = currentSec == "turbo" || currentSec == "turbo mode" || currentSec == "auto" || currentSec == "permissive"
+        if (callbacks.skipPermissions() && isAutoOrTurbo) {
+            acpArgs.add("--dangerously-skip-permissions")
+        }
         if (validWsDir != null) {
             acpArgs.add("--add-dir")
             acpArgs.add(validWsDir.absolutePath)
@@ -1091,12 +1098,19 @@ class TurnExecutionDelegate {
                 writer.flush()
             }
 
-            // 1. initialize
+            // 1. initialize (advertise elicitation.form so ask_question uses interactive cards)
             sendRpc(JSONObject().apply {
                 put("jsonrpc", "2.0")
                 put("id", 1)
                 put("method", "initialize")
-                put("params", JSONObject().apply { put("protocolVersion", 1) })
+                put("params", JSONObject().apply {
+                    put("protocolVersion", 1)
+                    put("clientCapabilities", JSONObject().apply {
+                        put("elicitation", JSONObject().apply {
+                            put("form", JSONObject())
+                        })
+                    })
+                })
             })
 
             var initOk = false
@@ -1309,6 +1323,22 @@ class TurnExecutionDelegate {
                             put("jsonrpc", "2.0")
                             put("id", idVal)
                             put("result", JSONObject().apply { put("outcome", outcomeObj) })
+                        })
+                    }
+                    "elicitation/create" -> {
+                        flushAcpBuffersNow()
+                        val params = msg.optJSONObject("params") ?: JSONObject()
+                        val (elicitationMsg, fields) = parseElicitationForm(params)
+                        val answers = if (fields.isNotEmpty()) {
+                            callbacks.requestElicitationForm(elicitationMsg, fields)
+                        } else {
+                            null
+                        }
+                        val resultObj = buildElicitationResult(answers)
+                        sendRpc(JSONObject().apply {
+                            put("jsonrpc", "2.0")
+                            put("id", idVal)
+                            put("result", resultObj)
                         })
                     }
                 }
@@ -1713,5 +1743,117 @@ class TurnExecutionDelegate {
                 files = fileList
             )
         } else null
+    }
+}
+
+private val INTERACTIVE_SLASH_REGEX = Regex(
+    """(^|[\s?!.,;:(\[])/(grill-me|automation|plan|boost)\b""",
+    RegexOption.IGNORE_CASE
+)
+
+internal fun containsInteractiveSlashCommand(prompt: String): Boolean =
+    INTERACTIVE_SLASH_REGEX.containsMatchIn(prompt)
+
+internal fun parseElicitationForm(params: JSONObject): Pair<String, List<id.vern.antigravity.data.ElicitationQuestionField>> {
+    val message = params.optString("message", "").trim()
+    val schema = params.optJSONObject("requestedSchema") ?: return message to emptyList()
+    val properties = schema.optJSONObject("properties") ?: return message to emptyList()
+    val requiredSet = buildSet {
+        val reqArr = schema.optJSONArray("required")
+        if (reqArr != null) {
+            for (i in 0 until reqArr.length()) {
+                val key = reqArr.optString(i).trim()
+                if (key.isNotEmpty()) add(key)
+            }
+        }
+    }
+
+    fun extractOptions(obj: JSONObject): List<id.vern.antigravity.data.ElicitationOptionItem> {
+        val out = mutableListOf<id.vern.antigravity.data.ElicitationOptionItem>()
+        val enumArr = obj.optJSONArray("enum")
+        val enumNames = obj.optJSONArray("enumNames")
+        if (enumArr != null && enumArr.length() > 0) {
+            for (i in 0 until enumArr.length()) {
+                val valStr = enumArr.optString(i).trim()
+                val labelStr = enumNames?.optString(i)?.takeIf { it.isNotBlank() } ?: valStr
+                if (valStr.isNotEmpty()) {
+                    out.add(id.vern.antigravity.data.ElicitationOptionItem(value = valStr, label = labelStr))
+                }
+            }
+            return out
+        }
+        val oneOrAny = obj.optJSONArray("oneOf") ?: obj.optJSONArray("anyOf")
+        if (oneOrAny != null && oneOrAny.length() > 0) {
+            for (i in 0 until oneOrAny.length()) {
+                val item = oneOrAny.optJSONObject(i) ?: continue
+                val valStr = item.optString("const").ifBlank { item.optString("value") }.trim()
+                val labelStr = item.optString("title").ifBlank { valStr }.trim()
+                if (valStr.isNotEmpty()) {
+                    out.add(id.vern.antigravity.data.ElicitationOptionItem(value = valStr, label = labelStr))
+                }
+            }
+        }
+        return out
+    }
+
+    val fields = mutableListOf<id.vern.antigravity.data.ElicitationQuestionField>()
+    val keys = properties.keys()
+    while (keys.hasNext()) {
+        val key = keys.next()
+        val prop = properties.optJSONObject(key) ?: continue
+        val rawType = prop.optString("type", "string").lowercase()
+        val title = prop.optString("title").ifBlank {
+            prop.optString("description").ifBlank { message.ifBlank { key } }
+        }.trim()
+        val desc = prop.optString("description", "").trim().takeIf { it != title }.orEmpty()
+
+        val (fieldType, options) = when (rawType) {
+            "array" -> {
+                val itemsObj = prop.optJSONObject("items") ?: JSONObject()
+                id.vern.antigravity.data.ElicitationFieldType.MULTI_SELECT to extractOptions(itemsObj)
+            }
+            "boolean" -> id.vern.antigravity.data.ElicitationFieldType.BOOLEAN to emptyList()
+            else -> {
+                val opts = extractOptions(prop)
+                val type = if (opts.isNotEmpty()) {
+                    id.vern.antigravity.data.ElicitationFieldType.SINGLE_SELECT
+                } else {
+                    id.vern.antigravity.data.ElicitationFieldType.TEXT
+                }
+                type to opts
+            }
+        }
+
+        fields.add(
+            id.vern.antigravity.data.ElicitationQuestionField(
+                key = key,
+                label = title,
+                description = desc,
+                type = fieldType,
+                options = options,
+                required = key in requiredSet,
+                allowCustomOther = fieldType == id.vern.antigravity.data.ElicitationFieldType.SINGLE_SELECT ||
+                    fieldType == id.vern.antigravity.data.ElicitationFieldType.MULTI_SELECT
+            )
+        )
+    }
+    return message to fields
+}
+
+internal fun buildElicitationResult(answers: Map<String, Any?>?): JSONObject {
+    if (answers == null) {
+        return JSONObject().apply { put("action", "decline") }
+    }
+    val contentObj = JSONObject()
+    answers.forEach { (k, v) ->
+        when (v) {
+            is List<*> -> contentObj.put(k, org.json.JSONArray(v))
+            null -> Unit
+            else -> contentObj.put(k, v)
+        }
+    }
+    return JSONObject().apply {
+        put("action", "accept")
+        put("content", contentObj)
     }
 }

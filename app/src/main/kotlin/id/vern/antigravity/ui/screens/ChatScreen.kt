@@ -34,6 +34,8 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
 import id.vern.antigravity.data.AttachedFile
+import id.vern.antigravity.data.ElicitationFieldType
+import id.vern.antigravity.data.PendingElicitationForm
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -114,6 +116,7 @@ import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -123,6 +126,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -225,6 +229,7 @@ fun ChatScreen(
     val voiceOnlyMode by viewModel.voiceOnlyMode.collectAsStateWithLifecycle()
     val latestVoiceTurnResult by viewModel.latestVoiceTurnResult.collectAsStateWithLifecycle()
     val pendingInteraction by viewModel.pendingInteraction.collectAsStateWithLifecycle()
+    val pendingElicitation by viewModel.pendingElicitation.collectAsStateWithLifecycle()
 
     var showMenuDropdown by remember { mutableStateOf(false) }
     var showRenameDialog by remember { mutableStateOf(false) }
@@ -1278,6 +1283,14 @@ fun ChatScreen(
                     }
                 }
 
+                pendingElicitation?.let { form ->
+                    InlineElicitationQuestionCard(
+                        form = form,
+                        onProceed = { answers -> viewModel.resolvePendingElicitation(answers) },
+                        onSkip = { viewModel.resolvePendingElicitation(null) }
+                    )
+                }
+
                 ChatInputBar(
                     isExecuting = isExecuting,
                     selectedModel = selectedModel,
@@ -1755,6 +1768,343 @@ fun ChatScreen(
                             tint = Color.White
                         )
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun InlineElicitationQuestionCard(
+    form: PendingElicitationForm,
+    onProceed: (Map<String, Any?>) -> Unit,
+    onSkip: () -> Unit
+) {
+    val singleSelections = remember(form.id) { androidx.compose.runtime.mutableStateMapOf<String, String>() }
+    val multiSelections = remember(form.id) { androidx.compose.runtime.mutableStateMapOf<String, Set<String>>() }
+    val boolSelections = remember(form.id) { androidx.compose.runtime.mutableStateMapOf<String, Boolean>() }
+    val textValues = remember(form.id) { androidx.compose.runtime.mutableStateMapOf<String, String>() }
+    val otherSelected = remember(form.id) { androidx.compose.runtime.mutableStateMapOf<String, Boolean>() }
+    val otherTexts = remember(form.id) { androidx.compose.runtime.mutableStateMapOf<String, String>() }
+
+    val canProceed = form.fields.all { field ->
+        if (!field.required) return@all true
+        when (field.type) {
+            ElicitationFieldType.SINGLE_SELECT -> {
+                val isOther = otherSelected[field.key] == true
+                if (isOther) !otherTexts[field.key].isNullOrBlank()
+                else !singleSelections[field.key].isNullOrBlank()
+            }
+            ElicitationFieldType.MULTI_SELECT -> {
+                val selected = multiSelections[field.key].orEmpty()
+                val hasOther = otherSelected[field.key] == true && !otherTexts[field.key].isNullOrBlank()
+                selected.isNotEmpty() || hasOther
+            }
+            ElicitationFieldType.BOOLEAN -> boolSelections.containsKey(field.key)
+            ElicitationFieldType.TEXT -> !textValues[field.key].isNullOrBlank()
+        }
+    }
+
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        border = BorderStroke(1.dp, AntigravityBlue.copy(alpha = 0.45f)),
+        tonalElevation = 4.dp,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 6.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 320.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                if (form.message.isNotBlank() && form.fields.none { it.label == form.message }) {
+                    Text(
+                        text = form.message,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+
+                form.fields.forEach { field ->
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = field.label,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        if (field.description.isNotBlank()) {
+                            Text(
+                                text = field.description,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+
+                        when (field.type) {
+                            ElicitationFieldType.SINGLE_SELECT -> {
+                                field.options.forEach { opt ->
+                                    val selected = otherSelected[field.key] != true && singleSelections[field.key] == opt.value
+                                    Surface(
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = if (selected) AntigravityBlue.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surface,
+                                        border = BorderStroke(
+                                            1.dp,
+                                            if (selected) AntigravityBlue else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+                                        ),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .clickable {
+                                                otherSelected[field.key] = false
+                                                singleSelections[field.key] = opt.value
+                                            }
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                        ) {
+                                            RadioButton(
+                                                selected = selected,
+                                                onClick = {
+                                                    otherSelected[field.key] = false
+                                                    singleSelections[field.key] = opt.value
+                                                },
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                            Text(
+                                                text = opt.label,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                        }
+                                    }
+                                }
+                                if (field.allowCustomOther) {
+                                    val isOther = otherSelected[field.key] == true
+                                    Surface(
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = if (isOther) AntigravityBlue.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surface,
+                                        border = BorderStroke(
+                                            1.dp,
+                                            if (isOther) AntigravityBlue else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+                                        ),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .clickable { otherSelected[field.key] = true }
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                        ) {
+                                            RadioButton(
+                                                selected = isOther,
+                                                onClick = { otherSelected[field.key] = true },
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                            Text(
+                                                text = "Other...",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                        }
+                                    }
+                                    if (isOther) {
+                                        OutlinedTextField(
+                                            value = otherTexts[field.key].orEmpty(),
+                                            onValueChange = { otherTexts[field.key] = it },
+                                            placeholder = { Text("Type your answer...") },
+                                            singleLine = true,
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                    }
+                                }
+                            }
+
+                            ElicitationFieldType.MULTI_SELECT -> {
+                                val currentSet = multiSelections[field.key].orEmpty()
+                                field.options.forEach { opt ->
+                                    val checked = opt.value in currentSet
+                                    Surface(
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = if (checked) AntigravityBlue.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surface,
+                                        border = BorderStroke(
+                                            1.dp,
+                                            if (checked) AntigravityBlue else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+                                        ),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .clickable {
+                                                multiSelections[field.key] = if (checked) currentSet - opt.value else currentSet + opt.value
+                                            }
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                        ) {
+                                            Checkbox(
+                                                checked = checked,
+                                                onCheckedChange = {
+                                                    multiSelections[field.key] = if (checked) currentSet - opt.value else currentSet + opt.value
+                                                },
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                            Text(
+                                                text = opt.label,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                        }
+                                    }
+                                }
+                                if (field.allowCustomOther) {
+                                    val isOther = otherSelected[field.key] == true
+                                    Surface(
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = if (isOther) AntigravityBlue.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surface,
+                                        border = BorderStroke(
+                                            1.dp,
+                                            if (isOther) AntigravityBlue else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+                                        ),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .clickable { otherSelected[field.key] = !isOther }
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                        ) {
+                                            Checkbox(
+                                                checked = isOther,
+                                                onCheckedChange = { otherSelected[field.key] = !isOther },
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                            Text(
+                                                text = "Other...",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                        }
+                                    }
+                                    if (isOther) {
+                                        OutlinedTextField(
+                                            value = otherTexts[field.key].orEmpty(),
+                                            onValueChange = { otherTexts[field.key] = it },
+                                            placeholder = { Text("Type custom answer...") },
+                                            singleLine = true,
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                    }
+                                }
+                            }
+
+                            ElicitationFieldType.BOOLEAN -> {
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                    listOf(true to "Yes", false to "No").forEach { (boolVal, label) ->
+                                        val selected = boolSelections[field.key] == boolVal
+                                        Surface(
+                                            shape = RoundedCornerShape(10.dp),
+                                            color = if (selected) AntigravityBlue.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surface,
+                                            border = BorderStroke(
+                                                1.dp,
+                                                if (selected) AntigravityBlue else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+                                            ),
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .clickable { boolSelections[field.key] = boolVal }
+                                        ) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.Center,
+                                                modifier = Modifier.padding(vertical = 8.dp)
+                                            ) {
+                                                RadioButton(
+                                                    selected = selected,
+                                                    onClick = { boolSelections[field.key] = boolVal },
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                                Spacer(modifier = Modifier.width(6.dp))
+                                                Text(label, style = MaterialTheme.typography.bodySmall)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            ElicitationFieldType.TEXT -> {
+                                OutlinedTextField(
+                                    value = textValues[field.key].orEmpty(),
+                                    onValueChange = { textValues[field.key] = it },
+                                    placeholder = { Text("Type your answer...") },
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+            Row(
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                TextButton(onClick = onSkip) {
+                    Text("Skip")
+                }
+                Spacer(modifier = Modifier.width(8.dp))
+                Button(
+                    enabled = canProceed,
+                    onClick = {
+                        val result = LinkedHashMap<String, Any?>()
+                        form.fields.forEach { field ->
+                            when (field.type) {
+                                ElicitationFieldType.SINGLE_SELECT -> {
+                                    val ans = if (otherSelected[field.key] == true) {
+                                        otherTexts[field.key]?.trim()
+                                    } else {
+                                        singleSelections[field.key]
+                                    }
+                                    if (!ans.isNullOrBlank()) result[field.key] = ans
+                                }
+                                ElicitationFieldType.MULTI_SELECT -> {
+                                    val list = multiSelections[field.key].orEmpty().toMutableList()
+                                    if (otherSelected[field.key] == true) {
+                                        otherTexts[field.key]?.trim()?.takeIf { it.isNotBlank() }?.let { list.add(it) }
+                                    }
+                                    if (list.isNotEmpty() || field.required) result[field.key] = list
+                                }
+                                ElicitationFieldType.BOOLEAN -> {
+                                    boolSelections[field.key]?.let { result[field.key] = it }
+                                }
+                                ElicitationFieldType.TEXT -> {
+                                    textValues[field.key]?.trim()?.takeIf { it.isNotBlank() }?.let { result[field.key] = it }
+                                }
+                            }
+                        }
+                        onProceed(result)
+                    }
+                ) {
+                    Text("Proceed")
                 }
             }
         }

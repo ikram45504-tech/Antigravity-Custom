@@ -236,3 +236,32 @@ data class PendingInteractionPrompt(
     val onSelect: (String?) -> Unit
 )
 
+data class ElicitationOptionItem(
+    val value: String,
+    val label: String
+)
+
+enum class ElicitationFieldType {
+    SINGLE_SELECT,
+    MULTI_SELECT,
+    BOOLEAN,
+    TEXT
+}
+
+data class ElicitationQuestionField(
+    val key: String,
+    val label: String,
+    val description: String = "",
+    val type: ElicitationFieldType,
+    val options: List<ElicitationOptionItem> = emptyList(),
+    val required: Boolean = false,
+    val allowCustomOther: Boolean = true
+)
+
+data class PendingElicitationForm(
+    val id: String,
+    val message: String,
+    val fields: List<ElicitationQuestionField>,
+    val onSubmit: (Map<String, Any?>?) -> Unit
+)
+

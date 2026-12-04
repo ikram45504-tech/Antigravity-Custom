@@ -429,6 +429,15 @@ class AntigravityViewModel : ViewModel() {
         current?.onSelect?.invoke(optionId)
     }
 
+    private val mutablePendingElicitation = MutableStateFlow<id.vern.antigravity.data.PendingElicitationForm?>(null)
+    val pendingElicitation: StateFlow<id.vern.antigravity.data.PendingElicitationForm?> = mutablePendingElicitation.asStateFlow()
+
+    fun resolvePendingElicitation(answers: Map<String, Any?>?) {
+        val current = mutablePendingElicitation.value
+        mutablePendingElicitation.value = null
+        current?.onSubmit?.invoke(answers)
+    }
+
     private val mutableExecutionLogs = MutableStateFlow<List<ExecutionLogEntry>>(emptyList())
     val executionLogs: StateFlow<List<ExecutionLogEntry>> = mutableExecutionLogs.asStateFlow()
 
@@ -2783,6 +2792,27 @@ class AntigravityViewModel : ViewModel() {
                     } finally {
                         if (mutablePendingInteraction.value?.onSelect != null && deferred.isCompleted) {
                             mutablePendingInteraction.value = null
+                        }
+                    }
+                }
+                override suspend fun requestElicitationForm(
+                    message: String,
+                    fields: List<id.vern.antigravity.data.ElicitationQuestionField>
+                ): Map<String, Any?>? {
+                    val deferred = kotlinx.coroutines.CompletableDeferred<Map<String, Any?>?>()
+                    mutablePendingElicitation.value = id.vern.antigravity.data.PendingElicitationForm(
+                        id = UUID.randomUUID().toString(),
+                        message = message,
+                        fields = fields,
+                        onSubmit = { answers ->
+                            if (!deferred.isCompleted) deferred.complete(answers)
+                        }
+                    )
+                    return try {
+                        deferred.await()
+                    } finally {
+                        if (deferred.isCompleted) {
+                            mutablePendingElicitation.value = null
                         }
                     }
                 }
