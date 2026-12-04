@@ -218,6 +218,7 @@ fun ChatScreen(
     val queuedMessages by viewModel.queuedMessages.collectAsStateWithLifecycle()
     val runningTasks by viewModel.runningTasks.collectAsStateWithLifecycle()
     val runningSubagents by viewModel.runningSubagents.collectAsStateWithLifecycle()
+    val activeTaskSteps by viewModel.activeTaskSteps.collectAsStateWithLifecycle()
     val slashActions by viewModel.slashActions.collectAsStateWithLifecycle()
     val appearance by viewModel.appearanceConfig.collectAsStateWithLifecycle()
     val themePreset by viewModel.themePreset.collectAsStateWithLifecycle()
@@ -1299,6 +1300,7 @@ fun ChatScreen(
                     queuedMessages = queuedMessages,
                     runningTasks = runningTasks,
                     runningSubagents = runningSubagents,
+                    taskChecklistSteps = activeTaskSteps,
                     externalInputText = pendingInputText,
                     onExternalInputTextConsumed = { viewModel.clearPendingInputText() },
                     onSendMessage = { text ->

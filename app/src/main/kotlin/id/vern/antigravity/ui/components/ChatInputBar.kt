@@ -213,6 +213,7 @@ fun ChatInputBar(
     queuedMessages: List<QueuedMessage> = emptyList(),
     runningTasks: List<RunningTask> = emptyList(),
     runningSubagents: List<RunningSubagent> = emptyList(),
+    taskChecklistSteps: List<id.vern.antigravity.data.TaskChecklistStep> = emptyList(),
     onSendMessage: (String) -> Unit,
     onModelSelectorClick: () -> Unit,
     onAttachFileClick: () -> Unit,
@@ -253,9 +254,11 @@ fun ChatInputBar(
     var inputFieldValue by remember { mutableStateOf(TextFieldValue("")) }
     val inputText = inputFieldValue.text
     var showAttachMenu by remember { mutableStateOf(false) }
+    var showModeMenu by remember { mutableStateOf(false) }
     var isQueuedExpanded by remember { mutableStateOf(true) }
     var isTaskRunningExpanded by remember { mutableStateOf(true) }
     var isSubagentRunningExpanded by remember { mutableStateOf(true) }
+    var isChecklistExpanded by remember { mutableStateOf(true) }
 
     fun setInputTextWithCursorAtEnd(text: String) {
         inputFieldValue = TextFieldValue(
@@ -935,6 +938,112 @@ fun ChatInputBar(
             }
         }
 
+        AnimatedVisibility(visible = isExecuting && taskChecklistSteps.isNotEmpty()) {
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 4.dp)
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f), RoundedCornerShape(16.dp)),
+                tonalElevation = 2.dp
+            ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    val doneCount = taskChecklistSteps.count { it.status == "done" }
+                    val failedCount = taskChecklistSteps.count { it.status == "failed" }
+                    val skippedCount = taskChecklistSteps.count { it.status == "skipped" }
+                    val suffixParts = buildList {
+                        if (failedCount > 0) add("$failedCount failed")
+                        if (skippedCount > 0) add("$skippedCount skipped")
+                    }
+                    val suffix = if (suffixParts.isNotEmpty()) " (${suffixParts.joinToString(", ")})" else ""
+                    val headerText = "Progress · $doneCount/${taskChecklistSteps.size} steps$suffix"
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .clickable { isChecklistExpanded = !isChecklistExpanded }
+                            .padding(horizontal = 14.dp, vertical = 8.dp)
+                    ) {
+                        Text(
+                            text = headerText,
+                            style = MaterialTheme.typography.titleSmall.copy(fontSize = 12.5.sp, fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Spacer(modifier = Modifier.weight(1f))
+                        Icon(
+                            imageVector = if (isChecklistExpanded) Icons.Default.KeyboardArrowDown else Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                            contentDescription = stringResource(R.string.chat_expand_collapse),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+
+                    if (isChecklistExpanded) {
+                        HorizontalDivider(
+                            modifier = Modifier.padding(horizontal = 10.dp),
+                            thickness = 0.6.dp,
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)
+                        )
+                        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            taskChecklistSteps.take(7).forEach { step ->
+                                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                                    when (step.status) {
+                                        "done" -> Icon(
+                                            imageVector = Icons.Default.Check,
+                                            contentDescription = null,
+                                            tint = AntigravityGreen,
+                                            modifier = Modifier.size(13.dp)
+                                        )
+                                        "in_progress" -> CircularProgressIndicator(
+                                            modifier = Modifier.size(12.dp),
+                                            strokeWidth = 2.dp,
+                                            color = AntigravityBlue
+                                        )
+                                        "failed" -> Icon(
+                                            imageVector = Icons.Default.Close,
+                                            contentDescription = null,
+                                            tint = AntigravityRed,
+                                            modifier = Modifier.size(13.dp)
+                                        )
+                                        else -> Text(
+                                            text = if (step.status == "skipped") "–" else "○",
+                                            fontSize = 11.sp,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
+                                            modifier = Modifier.width(13.dp)
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = step.title,
+                                        fontSize = 11.5.sp,
+                                        fontWeight = if (step.status == "in_progress") FontWeight.SemiBold else FontWeight.Normal,
+                                        color = when (step.status) {
+                                            "done", "skipped" -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+                                            "failed" -> AntigravityRed
+                                            else -> MaterialTheme.colorScheme.onSurface
+                                        },
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                            }
+                            if (taskChecklistSteps.size > 7) {
+                                Text(
+                                    text = "+${taskChecklistSteps.size - 7} more steps",
+                                    fontSize = 10.5.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         AnimatedVisibility(visible = runningSubagents.isNotEmpty()) {
             Surface(
                 shape = RoundedCornerShape(16.dp),
@@ -1438,7 +1547,7 @@ fun ChatInputBar(
                         shape = RoundedCornerShape(16.dp),
                         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
                         modifier = Modifier
-                            .widthIn(max = 175.dp)
+                            .widthIn(max = 155.dp)
                             .clip(RoundedCornerShape(16.dp))
                             .clickable { onModelSelectorClick() }
                     ) {
@@ -1471,6 +1580,93 @@ fun ChatInputBar(
                                 modifier = Modifier.size(14.dp),
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant
                             )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.width(5.dp))
+
+                    val modeDisplayLabel = when (securityPreset.lowercase()) {
+                        "request review", "request_review", "plan", "plan mode" -> "Plan"
+                        "default", "standard" -> "Review"
+                        else -> "Auto"
+                    }
+                    val modeColor = when (modeDisplayLabel) {
+                        "Plan" -> AntigravityBlue
+                        "Review" -> AntigravityAmber
+                        else -> MaterialTheme.colorScheme.onSurface
+                    }
+
+                    Box {
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(16.dp))
+                                .clickable { showModeMenu = true }
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                            ) {
+                                Text(
+                                    text = modeDisplayLabel,
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 11.sp
+                                    ),
+                                    color = modeColor,
+                                    maxLines = 1
+                                )
+                                Spacer(modifier = Modifier.width(2.dp))
+                                Icon(
+                                    imageVector = Icons.Default.KeyboardArrowDown,
+                                    contentDescription = "Execution mode",
+                                    modifier = Modifier.size(14.dp),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        DropdownMenu(
+                            expanded = showModeMenu,
+                            onDismissRequest = { showModeMenu = false }
+                        ) {
+                            listOf(
+                                Triple("Turbo", "Auto", "Run edits & commands automatically"),
+                                Triple("Request Review", "Plan", "Plan carefully & ask before executing"),
+                                Triple("Default", "Review", "Accept edits, ask before commands")
+                            ).forEach { (presetKey, label, desc) ->
+                                val isCurrent = modeDisplayLabel == label
+                                DropdownMenuItem(
+                                    text = {
+                                        Column {
+                                            Text(
+                                                text = label,
+                                                fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
+                                                color = if (isCurrent) AntigravityBlue else MaterialTheme.colorScheme.onSurface
+                                            )
+                                            Text(
+                                                text = desc,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    },
+                                    trailingIcon = if (isCurrent) {
+                                        {
+                                            Icon(
+                                                imageVector = Icons.Default.Check,
+                                                contentDescription = null,
+                                                tint = AntigravityBlue,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        }
+                                    } else null,
+                                    onClick = {
+                                        showModeMenu = false
+                                        onSecurityPresetChange(presetKey)
+                                    }
+                                )
+                            }
                         }
                     }
 

@@ -458,21 +458,24 @@ class SettingsPreferencesDelegate {
     }
 
     fun setSecurityPreset(
-        context: Context,
+        context: Context?,
         preset: String,
         scope: CoroutineScope,
-        onLog: (String, String) -> Unit
+        onLog: (String, String) -> Unit,
+        persistAsDefault: Boolean = true
     ) {
         val normalizedPreset = when (preset.lowercase()) {
             "turbo", "turbo mode" -> "Turbo"
             "auto", "permissive" -> "Auto"
             "default", "standard" -> "Default"
-            "request review", "request_review" -> "Request Review"
+            "request review", "request_review", "plan", "plan mode" -> "Request Review"
             else -> preset
         }
         mutableSecurityPreset.value = normalizedPreset
-        val prefs = context.getSharedPreferences(AntigravityViewModel.PREFS_NAME, Context.MODE_PRIVATE)
-        prefs.edit().putString(AntigravityViewModel.KEY_SECURITY_PRESET, normalizedPreset).apply()
+        if (persistAsDefault && context != null) {
+            val prefs = context.getSharedPreferences(AntigravityViewModel.PREFS_NAME, Context.MODE_PRIVATE)
+            prefs.edit().putString(AntigravityViewModel.KEY_SECURITY_PRESET, normalizedPreset).apply()
+        }
         onLog("General", "Security preset set to: $normalizedPreset")
 
         val autoExec = when (normalizedPreset) {
@@ -489,22 +492,46 @@ class SettingsPreferencesDelegate {
             else -> "Always Proceed"
         }
         val enableSandbox = normalizedPreset == "Default" || normalizedPreset == "Request Review"
-        val skipPerms = normalizedPreset == "Turbo"
+        val skipPerms = normalizedPreset == "Turbo" || normalizedPreset == "Auto"
 
-        setSkipPermissions(context, skipPerms)
+        mutableSkipPermissions.value = skipPerms
+        if (persistAsDefault && context != null) {
+            val prefs = context.getSharedPreferences(AntigravityViewModel.PREFS_NAME, Context.MODE_PRIVATE)
+            prefs.edit().putBoolean(AntigravityViewModel.KEY_SKIP_PERMISSIONS, skipPerms).apply()
+        }
         mutablePlanReviewPolicy.value = planReview
 
-        scope.launch {
-            val current = mutablePermissionState.value
-            val updated = current.copy(
-                securityPreset = normalizedPreset,
-                autoExecutionPolicy = autoExec,
-                planReviewPolicy = planReview,
-                enableTerminalSandbox = enableSandbox
-            )
-            mutablePermissionState.value = updated
-            PermissionConfigService.savePermissions(context, updated)
+        if (context != null) {
+            scope.launch {
+                val current = mutablePermissionState.value
+                val updated = current.copy(
+                    securityPreset = normalizedPreset,
+                    autoExecutionPolicy = autoExec,
+                    planReviewPolicy = planReview,
+                    enableTerminalSandbox = enableSandbox
+                )
+                mutablePermissionState.value = updated
+                PermissionConfigService.savePermissions(context, updated)
+            }
         }
+    }
+
+    fun applyConversationMode(
+        context: Context?,
+        executionMode: String?,
+        scope: CoroutineScope
+    ) {
+        if (!executionMode.isNullOrBlank()) {
+            setSecurityPreset(context, executionMode, scope, { _, _ -> }, persistAsDefault = false)
+        } else if (context != null) {
+            restoreDefaultMode(context, scope)
+        }
+    }
+
+    fun restoreDefaultMode(context: Context, scope: CoroutineScope) {
+        val prefs = context.getSharedPreferences(AntigravityViewModel.PREFS_NAME, Context.MODE_PRIVATE)
+        val savedPreset = prefs.getString(AntigravityViewModel.KEY_SECURITY_PRESET, "Turbo Mode") ?: "Turbo Mode"
+        setSecurityPreset(context, savedPreset, scope, { _, _ -> }, persistAsDefault = false)
     }
 
     fun setPlanReviewPolicy(

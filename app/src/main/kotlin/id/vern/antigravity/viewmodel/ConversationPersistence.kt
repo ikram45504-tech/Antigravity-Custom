@@ -117,6 +117,7 @@ object ConversationPersistence {
                 if (item.modelName != null) put("modelName", item.modelName)
                 if (item.modelCliId != null) put("modelCliId", item.modelCliId)
                 if (item.thinkingBudget != null) put("thinkingBudget", item.thinkingBudget)
+                if (item.executionMode != null) put("executionMode", item.executionMode)
             }
             jsonArray.put(obj)
         }
@@ -142,7 +143,8 @@ object ConversationPersistence {
                             projectPath = if (obj.has("projectPath") && !obj.isNull("projectPath")) obj.getString("projectPath") else null,
                             modelName = if (obj.has("modelName") && !obj.isNull("modelName")) obj.getString("modelName") else null,
                             modelCliId = if (obj.has("modelCliId") && !obj.isNull("modelCliId")) obj.getString("modelCliId") else null,
-                            thinkingBudget = if (obj.has("thinkingBudget") && !obj.isNull("thinkingBudget")) obj.getString("thinkingBudget") else null
+                            thinkingBudget = if (obj.has("thinkingBudget") && !obj.isNull("thinkingBudget")) obj.getString("thinkingBudget") else null,
+                            executionMode = if (obj.has("executionMode") && !obj.isNull("executionMode")) obj.getString("executionMode") else null
                         )
                     )
                 }

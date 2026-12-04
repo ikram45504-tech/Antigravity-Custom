@@ -323,7 +323,8 @@ class ConversationManagerDelegate {
                 projectPath = existingProjectPath ?: currentWorkspacePath,
                 modelName = existingSummary?.modelName,
                 modelCliId = existingSummary?.modelCliId,
-                thinkingBudget = existingSummary?.thinkingBudget
+                thinkingBudget = existingSummary?.thinkingBudget,
+                executionMode = existingSummary?.executionMode
             )
             mutableConversationHistory.update { list ->
                 listOf(summary) + list.filter { it.id != convId }

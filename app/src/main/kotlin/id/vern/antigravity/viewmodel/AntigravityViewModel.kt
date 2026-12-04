@@ -140,7 +140,8 @@ data class ConversationSummary(
     val projectPath: String? = null,
     val modelName: String? = null,
     val modelCliId: String? = null,
-    val thinkingBudget: String? = null
+    val thinkingBudget: String? = null,
+    val executionMode: String? = null
 )
 
 data class CustomizationItem(
@@ -385,6 +386,10 @@ class AntigravityViewModel : ViewModel() {
     private val mutableRunningTasks = MutableStateFlow<List<RunningTask>>(emptyList())
     val runningTasks: StateFlow<List<RunningTask>> = mutableRunningTasks.asStateFlow()
 
+    private val taskStepsByConv = MutableStateFlow<Map<String, List<id.vern.antigravity.data.TaskChecklistStep>>>(emptyMap())
+    private val mutableActiveTaskSteps = MutableStateFlow<List<id.vern.antigravity.data.TaskChecklistStep>>(emptyList())
+    val activeTaskSteps: StateFlow<List<id.vern.antigravity.data.TaskChecklistStep>> = mutableActiveTaskSteps.asStateFlow()
+
     private val messagesByConv = ConcurrentHashMap<String, List<ChatMessage>>()
     private val jobsByConv = ConcurrentHashMap<String, Job>()
 
@@ -401,6 +406,7 @@ class AntigravityViewModel : ViewModel() {
         mutableIsExecuting.value = isConversationExecuting(cid)
         mutableQueuedMessages.value = if (cid != null) queuedMessagesByConv.value[cid].orEmpty() else emptyList()
         mutableRunningTasks.value = if (cid != null) runningTasksByConv.value[cid].orEmpty() else emptyList()
+        mutableActiveTaskSteps.value = if (cid != null) taskStepsByConv.value[cid].orEmpty() else emptyList()
         mutableActiveWorkingStatus.value = if (cid != null) workingStatusByConv.value[cid] else null
     }
 
@@ -870,8 +876,25 @@ class AntigravityViewModel : ViewModel() {
     fun setQueuedMessagesMode(context: Context, mode: String) =
         settingsPreferencesDelegate.setQueuedMessagesMode(context, mode, ::addLog)
 
-    fun setSecurityPreset(context: Context, preset: String) =
-        settingsPreferencesDelegate.setSecurityPreset(context, preset, viewModelScope, ::addLog)
+    fun setSecurityPreset(context: Context, preset: String) {
+        val currentConvId = activeConversationId.value
+        settingsPreferencesDelegate.setSecurityPreset(
+            context = context,
+            preset = preset,
+            scope = viewModelScope,
+            onLog = ::addLog,
+            persistAsDefault = currentConvId == null
+        )
+        if (currentConvId != null) {
+            val resolvedMode = securityPreset.value.takeIf { it.isNotBlank() }
+            conversationManagerDelegate.updateConversationHistoryDirect { list ->
+                list.map { summary ->
+                    if (summary.id == currentConvId) summary.copy(executionMode = resolvedMode) else summary
+                }
+            }
+            saveConversationHistory(context)
+        }
+    }
 
     fun setPlanReviewPolicy(context: Context, policy: String) =
         settingsPreferencesDelegate.setPlanReviewPolicy(context, policy, viewModelScope, ::addLog)
@@ -1490,6 +1513,11 @@ class AntigravityViewModel : ViewModel() {
                     cliId = summary.modelCliId,
                     budget = summary.thinkingBudget
                 )
+                settingsPreferencesDelegate.applyConversationMode(
+                    context = context,
+                    executionMode = summary.executionMode,
+                    scope = viewModelScope
+                )
             },
             onMessagesLoaded = { loaded ->
                 val cid = activeConversationId.value
@@ -1524,6 +1552,7 @@ class AntigravityViewModel : ViewModel() {
         )
         if (context != null) {
             settingsPreferencesDelegate.restoreDefaultModel(context)
+            settingsPreferencesDelegate.restoreDefaultMode(context, viewModelScope)
         }
         syncForegroundExecutionState()
     }
@@ -1559,6 +1588,11 @@ class AntigravityViewModel : ViewModel() {
             cliId = summary.modelCliId,
             budget = summary.thinkingBudget
         )
+        settingsPreferencesDelegate.applyConversationMode(
+            context = context,
+            executionMode = summary.executionMode,
+            scope = viewModelScope
+        )
         if (cachedLive != null) {
             mutableChatMessages.value = cachedLive
         }
@@ -1575,6 +1609,11 @@ class AntigravityViewModel : ViewModel() {
             modelName = summary.modelName,
             cliId = summary.modelCliId,
             budget = summary.thinkingBudget
+        )
+        settingsPreferencesDelegate.applyConversationMode(
+            context = null,
+            executionMode = summary.executionMode,
+            scope = viewModelScope
         )
         val cid = summary.id
         if (messagesByConv.containsKey(cid)) {
@@ -2557,6 +2596,11 @@ class AntigravityViewModel : ViewModel() {
         } else {
             existingSummary?.thinkingBudget ?: thinkingBudget.value.takeIf { it.isNotBlank() }
         }
+        val resolvedExecutionMode = if (isForeground) {
+            securityPreset.value.takeIf { it.isNotBlank() }
+        } else {
+            existingSummary?.executionMode ?: securityPreset.value.takeIf { it.isNotBlank() }
+        }
         val currentSummary = ConversationSummary(
             id = convId,
             title = resolvedTitle,
@@ -2566,7 +2610,8 @@ class AntigravityViewModel : ViewModel() {
             projectPath = resolvedProjectPath,
             modelName = resolvedModelName,
             modelCliId = resolvedModelCliId,
-            thinkingBudget = resolvedThinkingBudget
+            thinkingBudget = resolvedThinkingBudget,
+            executionMode = resolvedExecutionMode
         )
         conversationManagerDelegate.updateConversationHistoryDirect { list ->
             listOf(currentSummary) + list.filter { it.id != convId }
@@ -2712,6 +2757,10 @@ class AntigravityViewModel : ViewModel() {
         val convSummary = conversationHistory.value.firstOrNull { it.id == convId }
         val turnCliId = convSummary?.modelCliId ?: selectedModelCliId.value
         val turnThinkingBudget = convSummary?.thinkingBudget ?: thinkingBudget.value
+        val turnSecurityPreset = convSummary?.executionMode ?: securityPreset.value
+        val turnSkipPermissions = turnSecurityPreset.equals("Turbo", ignoreCase = true) ||
+            turnSecurityPreset.equals("Turbo Mode", ignoreCase = true) ||
+            turnSecurityPreset.equals("Auto", ignoreCase = true)
         val job = viewModelScope.launch(Dispatchers.IO) {
             executionWakeLock.acquire(context, 30 * 60 * 1000L)
             mutableExecutingConvIds.update { it + convId }
@@ -2721,9 +2770,9 @@ class AntigravityViewModel : ViewModel() {
             val callbacks = object : TurnExecutionDelegate.Callbacks {
                 override fun workspacePath(): String? = workspacePath.value
                 override fun selectedModelCliId(): String? = turnCliId
-                override fun securityPreset(): String = securityPreset.value
+                override fun securityPreset(): String = turnSecurityPreset
                 override fun thinkingBudget(): String = turnThinkingBudget
-                override fun skipPermissions(): Boolean = skipPermissions.value
+                override fun skipPermissions(): Boolean = turnSkipPermissions
                 override fun enableTerminalSandbox(): Boolean = permissionState.value.enableTerminalSandbox
                 override fun getCliSessionId(convId: String): String? {
                     return convIdToCliSessionId[convId]
@@ -2816,6 +2865,15 @@ class AntigravityViewModel : ViewModel() {
                         }
                     }
                 }
+                override fun updateTaskSteps(
+                    convId: String,
+                    steps: List<id.vern.antigravity.data.TaskChecklistStep>
+                ) {
+                    taskStepsByConv.update { it + (convId to steps) }
+                    if (activeConversationId.value == convId) {
+                        mutableActiveTaskSteps.value = steps
+                    }
+                }
                 override fun onModelLimitReached(prompt: String, reason: String) {
                     val modelName = selectedModel.value.ifBlank { "Current model" }
                     val (_, resetSubtext) = id.vern.antigravity.ui.components.getModelQuotaPercentage(
@@ -2887,6 +2945,7 @@ class AntigravityViewModel : ViewModel() {
                 jobsByConv.remove(convId)
                 mutableExecutingConvIds.update { it - convId }
                 runningTasksByConv.update { it - convId }
+                taskStepsByConv.update { it - convId }
                 workingStatusByConv.update { it - convId }
                 if (mutableExecutingConvIds.value.isEmpty()) {
                     mutableRunningSubagents.update { list ->

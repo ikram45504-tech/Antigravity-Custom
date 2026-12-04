@@ -262,6 +262,7 @@ class TurnExecutionDelegate {
             message: String,
             fields: List<id.vern.antigravity.data.ElicitationQuestionField>
         ): Map<String, Any?>? = null
+        fun updateTaskSteps(convId: String, steps: List<id.vern.antigravity.data.TaskChecklistStep>) {}
         fun onModelLimitReached(prompt: String, reason: String) {}
     }
 
@@ -1166,6 +1167,24 @@ class TurnExecutionDelegate {
                 return@withContext null
             }
 
+            val acpMode = when (callbacks.securityPreset().lowercase()) {
+                "request review", "request_review", "plan", "plan mode" -> "plan"
+                "default", "standard" -> "accept-edits"
+                else -> "default"
+            }
+            if (acpMode != "default") {
+                sendRpc(JSONObject().apply {
+                    put("jsonrpc", "2.0")
+                    put("id", 4)
+                    put("method", "session/set_config_option")
+                    put("params", JSONObject().apply {
+                        put("sessionId", sid)
+                        put("configId", "mode")
+                        put("value", acpMode)
+                    })
+                })
+            }
+
             // 3. session/prompt
             val basePrompt = expandMentionsContext(context, prompt, validWsDir)
             val fullText = if (stagedAttachments.isNotEmpty()) {
@@ -1260,6 +1279,12 @@ class TurnExecutionDelegate {
                                 if (txt.isNotEmpty()) {
                                     outputSb.append(txt)
                                     scheduleAcpFlush()
+                                }
+                            }
+                            "plan" -> {
+                                val parsedSteps = parseAcpPlanEntries(update.optJSONArray("entries"))
+                                if (parsedSteps.isNotEmpty()) {
+                                    callbacks.updateTaskSteps(convId, parsedSteps)
                                 }
                             }
                             "tool_call", "tool_call_update" -> {
@@ -1478,6 +1503,18 @@ class TurnExecutionDelegate {
                 val path = TranscriptTurnParser.extractPathFromParams(params)
                 stepFilePath = path.ifEmpty { null }
                 stepTitle = TranscriptTurnParser.extractFileNameFromPath(path, fallback = "directory")
+                stepLines = null
+                stepDiff = null
+                stepKind = AgentStepKind.ANALYZED
+            }
+            "update_steps" -> {
+                val checklist = parseUpdateStepsTool(params?.optJSONArray("steps"))
+                if (checklist.isNotEmpty()) {
+                    callbacks.updateTaskSteps(convId, checklist)
+                }
+                val doneCount = checklist.count { it.status == "done" }
+                stepFilePath = null
+                stepTitle = if (checklist.isNotEmpty()) "Checklist ($doneCount/${checklist.size} steps)" else "Updated checklist"
                 stepLines = null
                 stepDiff = null
                 stepKind = AgentStepKind.ANALYZED
@@ -1856,4 +1893,37 @@ internal fun buildElicitationResult(answers: Map<String, Any?>?): JSONObject {
         put("action", "accept")
         put("content", contentObj)
     }
+}
+
+internal fun parseUpdateStepsTool(stepsArray: org.json.JSONArray?): List<id.vern.antigravity.data.TaskChecklistStep> {
+    if (stepsArray == null) return emptyList()
+    val out = mutableListOf<id.vern.antigravity.data.TaskChecklistStep>()
+    for (i in 0 until stepsArray.length()) {
+        val obj = stepsArray.optJSONObject(i) ?: continue
+        val title = obj.optString("title").trim()
+        val status = obj.optString("status", "pending").trim().lowercase()
+        if (title.isNotEmpty()) {
+            out.add(id.vern.antigravity.data.TaskChecklistStep(title = title, status = status))
+        }
+    }
+    return out
+}
+
+internal fun parseAcpPlanEntries(entriesArray: org.json.JSONArray?): List<id.vern.antigravity.data.TaskChecklistStep> {
+    if (entriesArray == null) return emptyList()
+    val out = mutableListOf<id.vern.antigravity.data.TaskChecklistStep>()
+    for (i in 0 until entriesArray.length()) {
+        val obj = entriesArray.optJSONObject(i) ?: continue
+        val content = obj.optString("content").ifBlank { obj.optString("title") }.trim()
+        val rawStatus = obj.optString("status", "pending").trim().lowercase()
+        val status = when (rawStatus) {
+            "completed" -> "done"
+            "in_progress", "done", "pending", "failed", "skipped" -> rawStatus
+            else -> "pending"
+        }
+        if (content.isNotEmpty()) {
+            out.add(id.vern.antigravity.data.TaskChecklistStep(title = content, status = status))
+        }
+    }
+    return out
 }

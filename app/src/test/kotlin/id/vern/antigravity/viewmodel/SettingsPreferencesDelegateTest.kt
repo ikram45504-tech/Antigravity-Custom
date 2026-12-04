@@ -1,5 +1,7 @@
 package id.vern.antigravity.viewmodel
 
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -28,5 +30,19 @@ class SettingsPreferencesDelegateTest {
         assertEquals("Claude Sonnet 4.6 (Thinking)", delegate.selectedModel.value)
         assertEquals("claude-sonnet-4-6", delegate.selectedModelCliId.value)
         assertEquals("", delegate.thinkingBudget.value)
+    }
+
+    @Test
+    fun `applyConversationMode normalizes Plan and Review presets`() {
+        val delegate = SettingsPreferencesDelegate()
+        val scope = CoroutineScope(Dispatchers.Unconfined)
+
+        delegate.applyConversationMode(null, "Plan", scope)
+        assertEquals("Request Review", delegate.securityPreset.value)
+        assertEquals(false, delegate.skipPermissions.value)
+
+        delegate.applyConversationMode(null, "Turbo", scope)
+        assertEquals("Turbo", delegate.securityPreset.value)
+        assertEquals(true, delegate.skipPermissions.value)
     }
 }

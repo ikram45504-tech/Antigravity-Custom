@@ -96,4 +96,28 @@ class ElicitationFormParserTest {
         assertEquals("acp", content.getString("mode"))
         assertEquals(2, content.getJSONArray("features").length())
     }
+
+    @Test
+    fun `parseUpdateStepsTool and parseAcpPlanEntries normalize checklist statuses`() {
+        val toolSteps = JSONArray().apply {
+            put(JSONObject().put("title", "Read files").put("status", "done"))
+            put(JSONObject().put("title", "Edit UI").put("status", "in_progress"))
+            put(JSONObject().put("title", "Push release").put("status", "pending"))
+        }
+        val parsedTool = parseUpdateStepsTool(toolSteps)
+        assertEquals(3, parsedTool.size)
+        assertEquals("done", parsedTool[0].status)
+        assertEquals("in_progress", parsedTool[1].status)
+        assertEquals("pending", parsedTool[2].status)
+
+        val acpEntries = JSONArray().apply {
+            put(JSONObject().put("content", "Inspect code").put("status", "completed"))
+            put(JSONObject().put("content", "Write fix").put("status", "in_progress"))
+        }
+        val parsedAcp = parseAcpPlanEntries(acpEntries)
+        assertEquals(2, parsedAcp.size)
+        assertEquals("done", parsedAcp[0].status)
+        assertEquals("Inspect code", parsedAcp[0].title)
+        assertEquals("in_progress", parsedAcp[1].status)
+    }
 }

@@ -265,3 +265,8 @@ data class PendingElicitationForm(
     val onSubmit: (Map<String, Any?>?) -> Unit
 )
 
+data class TaskChecklistStep(
+    val title: String,
+    val status: String
+)
+
