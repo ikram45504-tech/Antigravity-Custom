@@ -25,8 +25,8 @@ android {
         applicationId = "id.ikram.antigravity"
         minSdk = 26
         targetSdk = 28
-        versionCode = 44
-        versionName = "1.0.43"
+        versionCode = 45
+        versionName = "2.0.0"
 
         vectorDrawables {
             useSupportLibrary = true
