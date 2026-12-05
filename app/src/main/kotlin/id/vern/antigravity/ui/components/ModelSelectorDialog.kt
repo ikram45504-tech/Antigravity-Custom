@@ -220,6 +220,7 @@ fun ModelSelectorDialog(
 ) {
     val context = LocalContext.current
     var showUsageDialog by remember { mutableStateOf(false) }
+    var showAccountSwitcher by remember { mutableStateOf(false) }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     val displayedModels = remember(cliModels) {
@@ -513,12 +514,18 @@ fun ModelSelectorDialog(
                     else -> AntigravityGreen
                 }
 
-                if (hasZeroQuota && (onSwitchAccount != null || onAddGoogleAccount != null)) {
+                if ((hasZeroQuota || showAccountSwitcher) && (onSwitchAccount != null || onAddGoogleAccount != null)) {
                     GoogleAccountSwitcherCard(
                         activeUserEmail = activeUserEmail,
                         accounts = accounts,
-                        onSwitchAccount = { acc -> onSwitchAccount?.invoke(acc) },
-                        onAddGoogleAccount = { onAddGoogleAccount?.invoke() }
+                        onSwitchAccount = { acc ->
+                            showAccountSwitcher = false
+                            onSwitchAccount?.invoke(acc)
+                        },
+                        onAddGoogleAccount = {
+                            showAccountSwitcher = false
+                            onAddGoogleAccount?.invoke()
+                        }
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                 }
@@ -545,9 +552,9 @@ fun ModelSelectorDialog(
                             color = AntigravityBlue
                         )
                     }
-                    if (!hasZeroQuota && onAddGoogleAccount != null) {
+                    if (!hasZeroQuota && (onSwitchAccount != null || onAddGoogleAccount != null)) {
                         Spacer(modifier = Modifier.width(8.dp))
-                        TextButton(onClick = onAddGoogleAccount) {
+                        TextButton(onClick = { showAccountSwitcher = !showAccountSwitcher }) {
                             Icon(
                                 imageVector = Icons.Default.Add,
                                 contentDescription = null,
