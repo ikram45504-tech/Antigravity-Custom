@@ -153,6 +153,10 @@ class AuthDelegate {
                 }
             }
             mutableAccounts.value = AccountManager.getAccounts(context)
+            val syncedAccounts = CloudCodeQuotaService.syncAllAccountsTierAndQuota(context)
+            if (syncedAccounts.isNotEmpty()) {
+                mutableAccounts.value = syncedAccounts
+            }
         }
     }
 

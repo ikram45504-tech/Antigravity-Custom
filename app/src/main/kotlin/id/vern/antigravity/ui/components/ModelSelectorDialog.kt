@@ -596,7 +596,21 @@ fun GoogleAccountSwitcherCard(
     modifier: Modifier = Modifier
 ) {
     val otherAccounts = remember(accounts, activeUserEmail) {
-        accounts.filter { !it.email.equals(activeUserEmail, ignoreCase = true) }
+        accounts
+            .filter { !it.email.equals(activeUserEmail, ignoreCase = true) }
+            .sortedWith(
+                compareByDescending<StoredAccount> { (it.remainingQuotaPercent ?: 1) > 0 }
+                    .thenByDescending {
+                        when (it.tierType) {
+                            SubscriptionTierType.ULTRA -> 3
+                            SubscriptionTierType.PRO -> 2
+                            SubscriptionTierType.ENTERPRISE -> 1
+                            else -> 0
+                        }
+                    }
+                    .thenByDescending { it.remainingQuotaPercent ?: -1 }
+                    .thenByDescending { it.lastUsedAt }
+            )
     }
     Surface(
         shape = RoundedCornerShape(12.dp),
@@ -616,10 +630,12 @@ fun GoogleAccountSwitcherCard(
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 otherAccounts.forEach { acc ->
+                    val isExhausted = acc.remainingQuotaPercent == 0
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
                             .fillMaxWidth()
+                            .alpha(if (isExhausted) 0.65f else 1f)
                             .clip(RoundedCornerShape(8.dp))
                             .clickable { onSwitchAccount(acc) }
                             .padding(vertical = 4.dp, horizontal = 4.dp)
@@ -676,8 +692,33 @@ fun GoogleAccountSwitcherCard(
                             Text(
                                 text = acc.email,
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
+                            val pct = acc.remainingQuotaPercent
+                            if (pct != null) {
+                                val quotaColor = when {
+                                    pct <= 0 -> MaterialTheme.colorScheme.error
+                                    pct < 50 -> Color(0xFFF59E0B)
+                                    else -> AntigravityGreen
+                                }
+                                val quotaLabel = buildString {
+                                    append("$pct% quota")
+                                    if (!acc.quotaResetText.isNullOrBlank()) {
+                                        append(" · ")
+                                        append(acc.quotaResetText)
+                                    }
+                                }
+                                Text(
+                                    text = quotaLabel,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                    fontWeight = FontWeight.Medium,
+                                    color = quotaColor,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                         Text(
                             text = actionLabel,

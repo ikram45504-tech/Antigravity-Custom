@@ -10,8 +10,13 @@ import id.vern.antigravity.data.QuotaBucket
 import id.vern.antigravity.data.QuotaGroup
 import id.vern.antigravity.data.TierInfo
 import id.vern.antigravity.data.UserQuotaSummary
+import id.vern.antigravity.oauth.AccountManager
 import id.vern.antigravity.oauth.OAuthManager
+import id.vern.antigravity.oauth.StoredAccount
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
@@ -1010,6 +1015,17 @@ object CloudCodeQuotaService {
                         )
                         if (summary != null && summary.groups.isNotEmpty()) {
                             Log.i(TAG, "Successfully loaded live quota from $baseUrl (${summary.groups.size} groups)")
+                            val activeEmail = OAuthManager.getUserEmail(context)
+                            if (!activeEmail.isNullOrBlank()) {
+                                val (pct, resetTxt) = extractPrimaryQuotaSnapshot(summary)
+                                AccountManager.updateAccountQuota(
+                                    context = context,
+                                    email = activeEmail,
+                                    tier = tier?.normalizedTierString,
+                                    remainingPercent = pct,
+                                    resetText = resetTxt
+                                )
+                            }
                             return@withContext summary
                         }
                     }
@@ -1036,48 +1052,10 @@ object CloudCodeQuotaService {
             val respStr = makePostRequest("$DAILY_BASE_URL$TIER_RPC", token)
                 ?: makePostRequest("$PROD_BASE_URL$TIER_RPC", token)
                 ?: return@withContext null
-            val json = JSONObject(respStr)
-
-            var curTier = TierInfo()
-            if (json.has("currentTier")) {
-                val cObj = json.getJSONObject("currentTier")
-                curTier = TierInfo(
-                    id = cObj.optString("id", ""),
-                    name = cObj.optString("name", "Gemini Code Assist"),
-                    description = cObj.optString("description", ""),
-                    upgradeSubscriptionUri = cObj.optString("upgradeSubscriptionUri", ""),
-                    upgradeSubscriptionText = cObj.optString("upgradeSubscriptionText", "")
-                )
-            } else if (json.has("allowedTiers")) {
-                val arr = json.getJSONArray("allowedTiers")
-                if (arr.length() > 0) {
-                    val cObj = arr.getJSONObject(0)
-                    curTier = TierInfo(
-                        id = cObj.optString("id", "standard-tier"),
-                        name = cObj.optString("name", "Gemini Code Assist"),
-                        description = cObj.optString("description", ""),
-                        upgradeSubscriptionUri = cObj.optString("upgradeSubscriptionUri", ""),
-                        upgradeSubscriptionText = cObj.optString("upgradeSubscriptionText", "")
-                    )
-                }
-            }
-
-            var paidTier: TierInfo? = null
-            if (json.has("paidTier")) {
-                val pObj = json.getJSONObject("paidTier")
-                paidTier = TierInfo(
-                    id = pObj.optString("id", ""),
-                    name = pObj.optString("name", "Google AI Pro"),
-                    description = pObj.optString("description", ""),
-                    upgradeSubscriptionUri = pObj.optString("upgradeSubscriptionUri", ""),
-                    upgradeSubscriptionText = pObj.optString("upgradeSubscriptionText", "")
-                )
-            }
-
-            val resultTier = CodeAssistTier(currentTier = curTier, paidTier = paidTier)
+            val resultTier = parseCodeAssistTier(respStr)
             val email = OAuthManager.getUserEmail(context)
             if (!email.isNullOrBlank()) {
-                id.vern.antigravity.oauth.AccountManager.updateAccountTier(
+                AccountManager.updateAccountTier(
                     context,
                     email,
                     resultTier.normalizedTierString
@@ -1088,6 +1066,120 @@ object CloudCodeQuotaService {
             Log.e(TAG, "Error fetching code assist tier: ${e.message}", e)
             null
         }
+    }
+
+    private fun parseCodeAssistTier(respStr: String): CodeAssistTier {
+        val json = JSONObject(respStr)
+        var curTier = TierInfo()
+        if (json.has("currentTier")) {
+            val cObj = json.getJSONObject("currentTier")
+            curTier = TierInfo(
+                id = cObj.optString("id", ""),
+                name = cObj.optString("name", "Gemini Code Assist"),
+                description = cObj.optString("description", ""),
+                upgradeSubscriptionUri = cObj.optString("upgradeSubscriptionUri", ""),
+                upgradeSubscriptionText = cObj.optString("upgradeSubscriptionText", "")
+            )
+        } else if (json.has("allowedTiers")) {
+            val arr = json.getJSONArray("allowedTiers")
+            if (arr.length() > 0) {
+                val cObj = arr.getJSONObject(0)
+                curTier = TierInfo(
+                    id = cObj.optString("id", "standard-tier"),
+                    name = cObj.optString("name", "Gemini Code Assist"),
+                    description = cObj.optString("description", ""),
+                    upgradeSubscriptionUri = cObj.optString("upgradeSubscriptionUri", ""),
+                    upgradeSubscriptionText = cObj.optString("upgradeSubscriptionText", "")
+                )
+            }
+        }
+
+        var paidTier: TierInfo? = null
+        if (json.has("paidTier")) {
+            val pObj = json.getJSONObject("paidTier")
+            paidTier = TierInfo(
+                id = pObj.optString("id", ""),
+                name = pObj.optString("name", "Google AI Pro"),
+                description = pObj.optString("description", ""),
+                upgradeSubscriptionUri = pObj.optString("upgradeSubscriptionUri", ""),
+                upgradeSubscriptionText = pObj.optString("upgradeSubscriptionText", "")
+            )
+        }
+        return CodeAssistTier(currentTier = curTier, paidTier = paidTier)
+    }
+
+    private fun extractPrimaryQuotaSnapshot(summary: UserQuotaSummary): Pair<Int?, String?> {
+        val primaryGroup = summary.groups.firstOrNull {
+            it.displayName.contains("gemini", ignoreCase = true) && !it.displayName.contains("argon", ignoreCase = true)
+        } ?: summary.groups.firstOrNull() ?: return Pair(null, null)
+
+        val constrainingBucket = primaryGroup.buckets.minByOrNull { it.remainingFraction }
+            ?: return Pair(null, null)
+        val pct = (constrainingBucket.remainingFraction * 100.0).toInt().coerceIn(0, 100)
+        val resetText = if (pct < 100) constrainingBucket.subtext?.takeIf { it.isNotBlank() } else null
+        return Pair(pct, resetText)
+    }
+
+    /**
+     * Fetches tier and quota summary for every stored account in parallel so
+     * inactive accounts display accurate PRO/FREE badges and remaining % before switching.
+     */
+    suspend fun syncAllAccountsTierAndQuota(context: Context): List<StoredAccount> = withContext(Dispatchers.IO) {
+        val accounts = AccountManager.getAccounts(context)
+        if (accounts.isEmpty()) return@withContext emptyList()
+
+        coroutineScope {
+            accounts.map { acc ->
+                async {
+                    try {
+                        val tokenPair = OAuthManager.getValidAccessTokenForAccount(acc.tokenJson)
+                            ?: return@async
+                        val (accessToken, updatedTokenJson) = tokenPair
+                        if (updatedTokenJson != null) {
+                            AccountManager.updateAccountTokenJson(context, acc.email, updatedTokenJson)
+                        }
+
+                        val tierRespStr = makePostRequest("$DAILY_BASE_URL$TIER_RPC", accessToken)
+                            ?: makePostRequest("$PROD_BASE_URL$TIER_RPC", accessToken)
+                        val tier = tierRespStr?.let { parseCodeAssistTier(it) }
+
+                        var pct: Int? = null
+                        var resetTxt: String? = null
+                        for (baseUrl in listOf(DAILY_BASE_URL, PROD_BASE_URL)) {
+                            val modelsRespStr = makePostRequest("$baseUrl$MODELS_RPC", accessToken)
+                            val quotaRespStr = makePostRequest("$baseUrl$QUOTA_RPC", accessToken)
+                            if (quotaRespStr != null || modelsRespStr != null) {
+                                val summary = parseQuotaSummaryResponse(
+                                    respStr = quotaRespStr ?: "{}",
+                                    modelsRespStr = modelsRespStr,
+                                    tier = tier,
+                                    modelsFetchFailed = modelsRespStr == null,
+                                    context = context
+                                )
+                                if (summary != null && summary.groups.isNotEmpty()) {
+                                    val snapshot = extractPrimaryQuotaSnapshot(summary)
+                                    pct = snapshot.first
+                                    resetTxt = snapshot.second
+                                    break
+                                }
+                            }
+                        }
+
+                        AccountManager.updateAccountQuota(
+                            context = context,
+                            email = acc.email,
+                            tier = tier?.normalizedTierString,
+                            remainingPercent = pct,
+                            resetText = resetTxt
+                        )
+                    } catch (e: Exception) {
+                        Log.w(TAG, "Failed background sync for ${acc.email}: ${e.message}")
+                    }
+                }
+            }.awaitAll()
+        }
+
+        AccountManager.getAccounts(context)
     }
 }
 

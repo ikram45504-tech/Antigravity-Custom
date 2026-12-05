@@ -302,6 +302,81 @@ migrations:  {
         }
     }
 
+    /**
+     * Returns a valid access token for an arbitrary stored account's tokenJson,
+     * refreshing it via refresh_token if expired or within 5 minutes of expiry.
+     * Returns Pair(accessToken, updatedTokenJsonOrNull) or null on failure.
+     */
+    suspend fun getValidAccessTokenForAccount(tokenJson: String): Pair<String, String?>? = withContext(Dispatchers.IO) {
+        if (tokenJson.isBlank()) return@withContext null
+        try {
+            val root = JSONObject(tokenJson)
+            val tokenObj = if (root.has("token")) root.getJSONObject("token") else root
+            val existingAccessToken = tokenObj.optString("access_token").takeIf { it.isNotBlank() }
+            val refreshToken = tokenObj.optString("refresh_token").takeIf { it.isNotBlank() }
+            val expiryStr = tokenObj.optString("expiry").takeIf { it.isNotBlank() }
+
+            var needRefresh = existingAccessToken == null
+            if (!needRefresh && expiryStr != null) {
+                needRefresh = try {
+                    val expiryInstant = java.time.Instant.parse(expiryStr)
+                    val bufferTime = java.time.Instant.now().plusSeconds(300)
+                    bufferTime.isAfter(expiryInstant)
+                } catch (_: Exception) {
+                    true
+                }
+            } else if (expiryStr == null) {
+                needRefresh = true
+            }
+
+            if (!needRefresh && existingAccessToken != null) {
+                return@withContext Pair(existingAccessToken, null)
+            }
+            if (refreshToken.isNullOrBlank()) {
+                return@withContext existingAccessToken?.let { Pair(it, null) }
+            }
+
+            val url = URL("https://oauth2.googleapis.com/token")
+            val conn = url.openConnection() as HttpURLConnection
+            conn.requestMethod = "POST"
+            conn.doOutput = true
+            conn.connectTimeout = 10000
+            conn.readTimeout = 10000
+            conn.setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
+
+            val postData = "client_id=" + URLEncoder.encode(CLIENT_ID, "UTF-8") +
+                    "&client_secret=" + URLEncoder.encode(CLIENT_SECRET, "UTF-8") +
+                    "&refresh_token=" + URLEncoder.encode(refreshToken, "UTF-8") +
+                    "&grant_type=refresh_token"
+
+            OutputStreamWriter(conn.outputStream).use { it.write(postData); it.flush() }
+
+            val responseCode = conn.responseCode
+            if (responseCode in 200..299) {
+                val respStr = conn.inputStream.bufferedReader().use { it.readText() }
+                val newTok = JSONObject(respStr)
+                val newAccessToken = newTok.getString("access_token")
+                val expiresInSec = if (newTok.has("expires_in")) newTok.optLong("expires_in", 3600) else 3600
+                val newExpiry = java.time.Instant.now().plusSeconds(expiresInSec).toString()
+
+                tokenObj.put("access_token", newAccessToken)
+                tokenObj.put("expiry", newExpiry)
+                if (newTok.has("id_token")) {
+                    tokenObj.put("id_token", newTok.getString("id_token"))
+                    root.put("id_token", newTok.getString("id_token"))
+                }
+                root.put("token", tokenObj)
+                root.put("auth_method", "consumer")
+                Pair(newAccessToken, root.toString(2))
+            } else {
+                existingAccessToken?.let { Pair(it, null) }
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Error getting access token for account: ${e.message}")
+            null
+        }
+    }
+
     fun getAccessToken(context: Context): String? {
         val file = tokenFile(context)
         if (!file.isFile || file.length() == 0L) return null

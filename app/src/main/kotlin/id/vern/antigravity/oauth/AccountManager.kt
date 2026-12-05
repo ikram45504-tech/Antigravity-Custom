@@ -14,7 +14,10 @@ data class StoredAccount(
     val picture: String? = null,
     val tokenJson: String,
     val tier: String = "FREE",
-    val lastUsedAt: Long = System.currentTimeMillis()
+    val lastUsedAt: Long = System.currentTimeMillis(),
+    val remainingQuotaPercent: Int? = null,
+    val quotaResetText: String? = null,
+    val quotaUpdatedAt: Long = 0L
 ) {
     val tierType: SubscriptionTierType get() = when (tier.uppercase()) {
         "ULTRA" -> SubscriptionTierType.ULTRA
@@ -56,6 +59,13 @@ object AccountManager {
                 val tokenJson = obj.optString("tokenJson")
                 val tier = obj.optString("tier", "FREE")
                 val lastUsedAt = obj.optLong("lastUsedAt", System.currentTimeMillis())
+                val remainingQuotaPercent = if (obj.has("remainingQuotaPercent") && !obj.isNull("remainingQuotaPercent")) {
+                    obj.optInt("remainingQuotaPercent")
+                } else {
+                    null
+                }
+                val quotaResetText = obj.optString("quotaResetText").takeIf { it.isNotBlank() }
+                val quotaUpdatedAt = obj.optLong("quotaUpdatedAt", 0L)
 
                 if (tokenJson.isNotBlank()) {
                     val profile = OAuthManager.parseProfileFromTokenJson(tokenJson)
@@ -80,7 +90,10 @@ object AccountManager {
                             picture = picture,
                             tokenJson = tokenJson,
                             tier = tier,
-                            lastUsedAt = lastUsedAt
+                            lastUsedAt = lastUsedAt,
+                            remainingQuotaPercent = remainingQuotaPercent,
+                            quotaResetText = quotaResetText,
+                            quotaUpdatedAt = quotaUpdatedAt
                         )
                     )
                 }
@@ -132,6 +145,15 @@ object AccountManager {
                 obj.put("tokenJson", acc.tokenJson)
                 obj.put("tier", acc.tier)
                 obj.put("lastUsedAt", acc.lastUsedAt)
+                if (acc.remainingQuotaPercent != null) {
+                    obj.put("remainingQuotaPercent", acc.remainingQuotaPercent)
+                }
+                if (!acc.quotaResetText.isNullOrBlank()) {
+                    obj.put("quotaResetText", acc.quotaResetText)
+                }
+                if (acc.quotaUpdatedAt > 0L) {
+                    obj.put("quotaUpdatedAt", acc.quotaUpdatedAt)
+                }
                 arr.put(obj)
             }
             root.put("accounts", arr)
@@ -168,7 +190,10 @@ object AccountManager {
             picture = finalPic,
             tokenJson = tokenJson,
             tier = resolvedTier,
-            lastUsedAt = now
+            lastUsedAt = now,
+            remainingQuotaPercent = if (index >= 0) current[index].remainingQuotaPercent else null,
+            quotaResetText = if (index >= 0) current[index].quotaResetText else null,
+            quotaUpdatedAt = if (index >= 0) current[index].quotaUpdatedAt else 0L
         )
 
         if (index >= 0) {
@@ -205,6 +230,36 @@ object AccountManager {
             current[index] = updated
             persist(context, getActiveAccountId(context), current)
             AppLogger.d("AccountManager", "Updated tier for ${item.email}: ${tier.uppercase()}")
+        }
+    }
+
+    fun updateAccountTokenJson(context: Context, email: String, tokenJson: String) = synchronized(lock) {
+        val current = getAccounts(context).toMutableList()
+        val index = current.indexOfFirst { it.email.equals(email, ignoreCase = true) }
+        if (index >= 0) {
+            current[index] = current[index].copy(tokenJson = tokenJson)
+            persist(context, getActiveAccountId(context), current)
+        }
+    }
+
+    fun updateAccountQuota(
+        context: Context,
+        email: String,
+        tier: String?,
+        remainingPercent: Int?,
+        resetText: String?
+    ) = synchronized(lock) {
+        val current = getAccounts(context).toMutableList()
+        val index = current.indexOfFirst { it.email.equals(email, ignoreCase = true) }
+        if (index >= 0) {
+            val item = current[index]
+            current[index] = item.copy(
+                tier = tier?.uppercase() ?: item.tier,
+                remainingQuotaPercent = remainingPercent ?: item.remainingQuotaPercent,
+                quotaResetText = resetText ?: if (remainingPercent == 100) null else item.quotaResetText,
+                quotaUpdatedAt = System.currentTimeMillis()
+            )
+            persist(context, getActiveAccountId(context), current)
         }
     }
 
