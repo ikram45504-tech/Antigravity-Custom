@@ -34,6 +34,7 @@ import id.vern.antigravity.data.OpenTab
 import id.vern.antigravity.data.ArtifactFileItem
 import id.vern.antigravity.data.TurnFileChanges
 import id.vern.antigravity.data.VoiceTurnResult
+import id.vern.antigravity.data.AccountVerificationInfo
 import id.vern.antigravity.data.ModelLimitReachedInfo
 import id.vern.antigravity.data.EngineStatus
 import id.vern.antigravity.data.ExecutionLogEntry
@@ -300,6 +301,8 @@ class AntigravityViewModel : ViewModel() {
     val latestVoiceTurnResult: StateFlow<VoiceTurnResult?> = mutableLatestVoiceTurnResult.asStateFlow()
     private val mutableModelLimitReachedInfo = MutableStateFlow<ModelLimitReachedInfo?>(null)
     val modelLimitReachedInfo: StateFlow<ModelLimitReachedInfo?> = mutableModelLimitReachedInfo.asStateFlow()
+    private val mutableAccountVerificationInfo = MutableStateFlow<AccountVerificationInfo?>(null)
+    val accountVerificationInfo: StateFlow<AccountVerificationInfo?> = mutableAccountVerificationInfo.asStateFlow()
     val permissionState: StateFlow<PermissionGrantsState> = settingsPreferencesDelegate.permissionState
     val installedRulesList: StateFlow<List<RuleItem>> = settingsPreferencesDelegate.installedRulesList
     val mcpServers: StateFlow<List<McpServerItem>> = settingsPreferencesDelegate.mcpServers
@@ -1288,13 +1291,31 @@ class AntigravityViewModel : ViewModel() {
         mutableModelLimitReachedInfo.value = null
     }
 
+    fun dismissAccountVerification() {
+        mutableAccountVerificationInfo.value = null
+    }
+
+    fun retryAfterAccountVerification(context: Context) {
+        val pendingPrompt = mutableAccountVerificationInfo.value?.failedPrompt
+        mutableAccountVerificationInfo.value = null
+        refreshUserQuota(context)
+        if (!pendingPrompt.isNullOrBlank()) {
+            viewModelScope.launch {
+                delay(600)
+                sendMessage(context, pendingPrompt)
+            }
+        }
+    }
+
     fun switchGoogleAccountAndRetry(
         context: Context,
         accountId: String,
         retryFailedPrompt: Boolean = true
     ) {
         val pendingPrompt = mutableModelLimitReachedInfo.value?.failedPrompt
+            ?: mutableAccountVerificationInfo.value?.failedPrompt
         mutableModelLimitReachedInfo.value = null
+        mutableAccountVerificationInfo.value = null
         switchAccount(context, accountId)
         if (retryFailedPrompt && !pendingPrompt.isNullOrBlank()) {
             viewModelScope.launch {
@@ -2885,6 +2906,12 @@ class AntigravityViewModel : ViewModel() {
                         resetText = resetSubtext,
                         failedPrompt = prompt.takeIf { it.isNotBlank() },
                         reason = reason.takeIf { it.isNotBlank() }
+                    )
+                }
+                override fun onAccountVerificationRequired(prompt: String, verificationUrl: String) {
+                    mutableAccountVerificationInfo.value = AccountVerificationInfo(
+                        verificationUrl = verificationUrl,
+                        failedPrompt = prompt.takeIf { it.isNotBlank() }
                     )
                 }
             }

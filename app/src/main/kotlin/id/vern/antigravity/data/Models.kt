@@ -125,6 +125,11 @@ data class ModelLimitReachedInfo(
     val reason: String? = null
 )
 
+data class AccountVerificationInfo(
+    val verificationUrl: String,
+    val failedPrompt: String? = null
+)
+
 data class ChatMessage(
     val id: String = UUID.randomUUID().toString(),
     val role: MessageRole,

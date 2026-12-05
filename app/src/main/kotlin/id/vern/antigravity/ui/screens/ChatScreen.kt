@@ -206,6 +206,7 @@ fun ChatScreen(
     val userPicture by viewModel.userPicture.collectAsStateWithLifecycle()
     val accounts by viewModel.accounts.collectAsStateWithLifecycle()
     val modelLimitReachedInfo by viewModel.modelLimitReachedInfo.collectAsStateWithLifecycle()
+    val accountVerificationInfo by viewModel.accountVerificationInfo.collectAsStateWithLifecycle()
     val isAuthenticating by viewModel.isAuthenticating.collectAsStateWithLifecycle()
     val authError by viewModel.authError.collectAsStateWithLifecycle()
     val showAuthDialog by viewModel.showGoogleSignInDialog.collectAsStateWithLifecycle()
@@ -1470,6 +1471,24 @@ fun ChatScreen(
             },
             onOpenModelSelector = { viewModel.showModelSelector() },
             onDismiss = { viewModel.dismissModelLimitPrompt() }
+        )
+    }
+
+    if (accountVerificationInfo != null) {
+        AccountVerificationDialog(
+            verificationInfo = accountVerificationInfo!!,
+            activeUserEmail = userEmail,
+            accounts = accounts,
+            onRetryAfterVerify = { viewModel.retryAfterAccountVerification(context) },
+            onSwitchAccount = { acc ->
+                Toast.makeText(context, context.getString(R.string.account_switched_toast, acc.email), Toast.LENGTH_SHORT).show()
+                viewModel.switchGoogleAccountAndRetry(context, acc.id, retryFailedPrompt = true)
+            },
+            onAddGoogleAccount = {
+                viewModel.dismissAccountVerification()
+                viewModel.startGoogleSignIn(context)
+            },
+            onDismiss = { viewModel.dismissAccountVerification() }
         )
     }
 

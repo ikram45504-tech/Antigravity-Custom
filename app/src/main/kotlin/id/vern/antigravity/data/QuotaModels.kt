@@ -90,7 +90,7 @@ data class CodeAssistTier(
         return when {
             paidId.contains("ultra") || paidName.contains("ultra") || paidId.contains("helium") || curId.contains("ultra") || curId.contains("helium") -> SubscriptionTierType.ULTRA
             paidId.contains("pro") || paidName.contains("pro") || paidId.contains("premium") || curId.contains("pro") || curId.contains("premium") -> SubscriptionTierType.PRO
-            paidId.contains("enterprise") || paidId.startsWith("gcp_") || curId.contains("enterprise") || curId.startsWith("gcp_") || curId.contains("standard") -> SubscriptionTierType.ENTERPRISE
+            paidId.contains("enterprise") || paidId.startsWith("gcp_") || curId.contains("enterprise") || curId.startsWith("gcp_") -> SubscriptionTierType.ENTERPRISE
             else -> SubscriptionTierType.FREE
         }
     }

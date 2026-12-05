@@ -99,7 +99,7 @@ class UpdateChecker(private val context: Context) {
         }
 
         if (foundReleaseObj == null) {
-            return@withContext null
+            return@withContext checkLatestViaWebRedirect(owner, repo, currentVersion)
         }
 
         try {
@@ -147,6 +147,62 @@ class UpdateChecker(private val context: Context) {
         } catch (e: Exception) {
             Log.e(TAG, "OTA check parse error", e)
             return@withContext null
+        }
+    }
+
+    /**
+     * Fallback when api.github.com is rate-limited (HTTP 403): resolves the latest release tag
+     * from GitHub's web redirect and extracts the APK asset from expanded_assets.
+     */
+    private fun checkLatestViaWebRedirect(
+        owner: String,
+        repo: String,
+        currentVersion: String
+    ): UpdateInfo? {
+        return try {
+            val latestUrl = URL("https://github.com/$owner/$repo/releases/latest")
+            val conn = (latestUrl.openConnection() as HttpURLConnection).apply {
+                instanceFollowRedirects = false
+                connectTimeout = 15000
+                readTimeout = 15000
+                setRequestProperty("User-Agent", "Antigravity-OTA-Checker")
+            }
+            val code = conn.responseCode
+            val location = conn.getHeaderField("Location")
+            conn.disconnect()
+            if (code !in 300..399 || location.isNullOrBlank() || !location.contains("/releases/tag/")) {
+                return null
+            }
+
+            val tagName = location.substringAfterLast("/releases/tag/").substringBefore("?").trim()
+            if (tagName.isBlank() || !isNewerVersion(currentVersion, tagName)) {
+                return null
+            }
+
+            val assetsUrl = "https://github.com/$owner/$repo/releases/expanded_assets/$tagName"
+            val (_, assetsHtml) = fetchGitHubApi(assetsUrl)
+            val apkHref = assetsHtml?.let {
+                Regex("""href="([^"]*\.apk)"""").find(it)?.groupValues?.getOrNull(1)
+            }
+            val downloadUrl = when {
+                !apkHref.isNullOrBlank() && apkHref.startsWith("http") -> apkHref
+                !apkHref.isNullOrBlank() -> "https://github.com$apkHref"
+                else -> "https://github.com/$owner/$repo/releases/download/$tagName/app-release.apk"
+            }
+            val fileName = downloadUrl.substringAfterLast("/").substringBefore("?")
+                .ifBlank { "antigravity-update-$tagName.apk" }
+
+            val updateInfo = UpdateInfo(
+                version = tagName,
+                changelog = "New release $tagName available on GitHub.",
+                downloadUrl = downloadUrl,
+                fileName = fileName
+            )
+            showUpdateNotification(updateInfo)
+            updateInfo
+        } catch (e: Exception) {
+            Log.w(TAG, "Web redirect OTA fallback failed: ${e.message}")
+            null
         }
     }
 

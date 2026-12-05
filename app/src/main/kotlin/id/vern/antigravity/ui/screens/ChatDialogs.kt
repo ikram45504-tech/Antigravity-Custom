@@ -29,7 +29,11 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.ui.platform.LocalContext
 import id.vern.antigravity.R
+import id.vern.antigravity.data.AccountVerificationInfo
 import id.vern.antigravity.data.ModelLimitReachedInfo
 import id.vern.antigravity.oauth.StoredAccount
 import id.vern.antigravity.ui.components.DialogBlurEffect
@@ -186,6 +190,78 @@ internal fun ModelLimitSwitchAccountDialog(
                 }
             ) {
                 Text("Switch Model")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Dismiss")
+            }
+        }
+    )
+}
+
+@Composable
+internal fun AccountVerificationDialog(
+    verificationInfo: AccountVerificationInfo,
+    activeUserEmail: String?,
+    accounts: List<StoredAccount>,
+    onRetryAfterVerify: () -> Unit,
+    onSwitchAccount: (StoredAccount) -> Unit,
+    onAddGoogleAccount: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    var openedBrowser by remember { mutableStateOf(false) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        shape = RoundedCornerShape(16.dp),
+        title = {
+            DialogBlurEffect()
+            Text("Verify Google Account", fontWeight = FontWeight.Bold)
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = if (openedBrowser) {
+                        "Once you finish verifying your Google account in the browser, tap \"I've Verified — Retry\" below."
+                    } else {
+                        "Google requires a quick one-time verification for this account before it can use Antigravity. Tap \"Verify in Browser\" to complete it, or switch to another account."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Button(
+                    onClick = {
+                        openedBrowser = true
+                        runCatching {
+                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(verificationInfo.verificationUrl))
+                            context.startActivity(intent)
+                        }
+                    },
+                    shape = RoundedCornerShape(8.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = AntigravityBlue),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(if (openedBrowser) "Open Verification Page Again" else "Verify in Browser")
+                }
+                if (accounts.size > 1) {
+                    GoogleAccountSwitcherCard(
+                        activeUserEmail = activeUserEmail,
+                        accounts = accounts,
+                        onSwitchAccount = onSwitchAccount,
+                        onAddGoogleAccount = onAddGoogleAccount,
+                        actionLabel = if (!verificationInfo.failedPrompt.isNullOrBlank()) "Switch & Retry" else "Switch"
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            OutlinedButton(
+                shape = RoundedCornerShape(8.dp),
+                onClick = onRetryAfterVerify
+            ) {
+                Text("I've Verified — Retry")
             }
         },
         dismissButton = {

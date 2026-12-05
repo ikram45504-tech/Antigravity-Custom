@@ -70,6 +70,22 @@ class TurnExecutionDelegate {
                 lower.contains("out of quota")
         }
 
+        private val verificationUrlRegex = Regex("""https://accounts\.google\.com/[^\s"'<>]+""")
+
+        fun extractAccountVerificationUrl(exitCode: Int, outputText: String): String? {
+            if (outputText.isBlank()) return null
+            val lower = outputText.lowercase()
+            val isEligibilityError = exitCode != 0 && (
+                lower.contains("eligibility check failed") ||
+                    lower.contains("not eligible for antigravity") ||
+                    lower.contains("verify your account to continue")
+                )
+            if (!isEligibilityError) return null
+            return verificationUrlRegex.find(outputText)?.value
+                ?.trimEnd('.', ',', ';', ')', ']')
+                ?: "https://developers.google.com/gemini-code-assist/auth/auth_success_gemini"
+        }
+
         internal fun formatCommandResultMarkdown(commandObj: JSONObject?, fallbackResponse: String?): String? {
             if (commandObj == null) return null
             val name = commandObj.optString("name", "").trim()
@@ -264,6 +280,7 @@ class TurnExecutionDelegate {
         ): Map<String, Any?>? = null
         fun updateTaskSteps(convId: String, steps: List<id.vern.antigravity.data.TaskChecklistStep>) {}
         fun onModelLimitReached(prompt: String, reason: String) {}
+        fun onAccountVerificationRequired(prompt: String, verificationUrl: String) {}
     }
 
     suspend fun runAiTurn(
@@ -836,6 +853,10 @@ class TurnExecutionDelegate {
         onEphemeralResult?.invoke(finalContent, exitCode == 0)
         if (isQuotaLimitError(exitCode, finalContent)) {
             callbacks.onModelLimitReached(prompt, finalContent.take(220))
+        }
+        val verificationUrl = extractAccountVerificationUrl(exitCode, finalContent)
+        if (verificationUrl != null) {
+            callbacks.onAccountVerificationRequired(prompt, verificationUrl)
         }
         if (!suppressCompletionNotification) {
             PromptCompletionNotifier.notifyPromptCompleted(
