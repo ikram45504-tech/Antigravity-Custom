@@ -624,12 +624,47 @@ fun GoogleAccountSwitcherCard(
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = acc.name.ifBlank { acc.email },
-                                style = MaterialTheme.typography.bodySmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = acc.name.ifBlank { acc.email },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false)
+                                )
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = when (acc.tierType) {
+                                        SubscriptionTierType.ULTRA -> MaterialTheme.colorScheme.tertiary.copy(alpha = 0.16f)
+                                        SubscriptionTierType.PRO -> AntigravityBlue.copy(alpha = 0.16f)
+                                        SubscriptionTierType.ENTERPRISE -> MaterialTheme.colorScheme.secondary.copy(alpha = 0.16f)
+                                        else -> MaterialTheme.colorScheme.surfaceVariant
+                                    }
+                                ) {
+                                    Text(
+                                        text = when (acc.tierType) {
+                                            SubscriptionTierType.ULTRA -> "ULTRA"
+                                            SubscriptionTierType.PRO -> "PRO"
+                                            SubscriptionTierType.ENTERPRISE -> "ENTERPRISE"
+                                            else -> "FREE"
+                                        },
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                                        fontWeight = FontWeight.Bold,
+                                        color = when (acc.tierType) {
+                                            SubscriptionTierType.ULTRA -> MaterialTheme.colorScheme.tertiary
+                                            SubscriptionTierType.PRO -> AntigravityBlue
+                                            SubscriptionTierType.ENTERPRISE -> MaterialTheme.colorScheme.secondary
+                                            else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
+                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                    )
+                                }
+                            }
                             Text(
                                 text = acc.email,
                                 style = MaterialTheme.typography.labelSmall,
