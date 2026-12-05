@@ -685,9 +685,10 @@ object CloudCodeQuotaService {
             if (!hasGeminiGroup) {
                 val googleShared = sharedModelTitles(orderedIds, modelsMap, googleGroup = true, decodedCliModels)
                 if (googleShared.isNotEmpty() && (gemini5hRem != null || geminiWeeklyRem != null || gemini5hReset != null || geminiWeeklyReset != null)) {
-                    val fiveHourFraction = gemini5hRem ?: geminiWeeklyRem ?: 0.0
+                    val resolvedWeeklyRem = geminiWeeklyRem ?: if (geminiWeeklyReset != null) 0.0 else null
+                    val fiveHourFraction = gemini5hRem ?: resolvedWeeklyRem ?: 0.0
                     val fiveHourReset = gemini5hReset
-                    val weeklyFraction = geminiWeeklyRem ?: fiveHourFraction
+                    val weeklyFraction = resolvedWeeklyRem ?: fiveHourFraction
                     val weeklyReset = geminiWeeklyReset ?: fiveHourReset
 
                     val buckets = mutableListOf<QuotaBucket>()
@@ -991,12 +992,6 @@ object CloudCodeQuotaService {
     suspend fun fetchQuotaSummary(context: Context, preloadedTier: CodeAssistTier? = null): UserQuotaSummary? = withContext(Dispatchers.IO) {
         val tier = preloadedTier ?: fetchCodeAssistTier(context)
 
-        val localSummary = fetchFromLocalLanguageServer(context, tier)
-        if (localSummary != null && localSummary.groups.isNotEmpty()) {
-            Log.i(TAG, "Priority 1: Successfully retrieved live quota from local Language Server (${localSummary.groups.size} groups)")
-            return@withContext localSummary
-        }
-
         OAuthManager.refreshTokenIfNeeded(context)
         val token = OAuthManager.getAccessToken(context)
 
@@ -1022,6 +1017,12 @@ object CloudCodeQuotaService {
                     Log.w(TAG, "Failed to load live quota from $baseUrl: ${e.message}")
                 }
             }
+        }
+
+        val localSummary = fetchFromLocalLanguageServer(context, tier)
+        if (localSummary != null && localSummary.groups.isNotEmpty()) {
+            Log.i(TAG, "Fallback: Retrieved live quota from local Language Server (${localSummary.groups.size} groups)")
+            return@withContext localSummary
         }
 
         null
