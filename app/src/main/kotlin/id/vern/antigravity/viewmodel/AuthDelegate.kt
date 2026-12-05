@@ -160,6 +160,19 @@ class AuthDelegate {
         }
     }
 
+    fun reloadAccountsFromDisk(context: Context) {
+        mutableAccounts.value = AccountManager.getAccounts(context)
+    }
+
+    fun syncAllAccountsQuota(context: Context, scope: CoroutineScope) {
+        scope.launch(Dispatchers.IO) {
+            val synced = CloudCodeQuotaService.syncAllAccountsTierAndQuota(context)
+            if (synced.isNotEmpty()) {
+                mutableAccounts.value = synced
+            }
+        }
+    }
+
     fun switchAccount(
         context: Context,
         accountId: String,

@@ -1431,6 +1431,7 @@ fun ChatScreen(
         LaunchedEffect(Unit) {
             viewModel.refreshUserQuota(context)
             viewModel.refreshCliModels(context)
+            viewModel.syncAllAccountsQuota(context)
         }
         ModelSelectorDialog(
             selectedModel = selectedModel,

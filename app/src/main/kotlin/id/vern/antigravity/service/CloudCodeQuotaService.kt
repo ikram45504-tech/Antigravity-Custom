@@ -1109,14 +1109,11 @@ object CloudCodeQuotaService {
     }
 
     private fun extractPrimaryQuotaSnapshot(summary: UserQuotaSummary): Pair<Int?, String?> {
-        val primaryGroup = summary.groups.firstOrNull {
-            it.displayName.contains("gemini", ignoreCase = true) && !it.displayName.contains("argon", ignoreCase = true)
-        } ?: summary.groups.firstOrNull() ?: return Pair(null, null)
-
-        val constrainingBucket = primaryGroup.buckets.minByOrNull { it.remainingFraction }
+        val allBuckets = summary.groups.flatMap { it.buckets }
+        val constrainingBucket = allBuckets.minByOrNull { it.remainingFraction }
             ?: return Pair(null, null)
         val pct = (constrainingBucket.remainingFraction * 100.0).toInt().coerceIn(0, 100)
-        val resetText = if (pct < 100) constrainingBucket.subtext?.takeIf { it.isNotBlank() } else null
+        val resetText = constrainingBucket.subtext?.takeIf { it.isNotBlank() }
         return Pair(pct, resetText)
     }
 

@@ -731,6 +731,7 @@ class AntigravityViewModel : ViewModel() {
                 val quota = CloudCodeQuotaService.fetchQuotaSummary(context, tier)
                 mutableCodeAssistTier.value = tier
                 mutableUserQuotaSummary.value = quota
+                authDelegate.reloadAccountsFromDisk(context)
                 if (mutableCliModels.value.isEmpty() && !quota?.pickerModels.isNullOrEmpty()) {
                     adoptCliCatalog(context, quota!!.pickerModels)
                 }
@@ -1293,6 +1294,10 @@ class AntigravityViewModel : ViewModel() {
 
     fun dismissAccountVerification() {
         mutableAccountVerificationInfo.value = null
+    }
+
+    fun syncAllAccountsQuota(context: Context) {
+        authDelegate.syncAllAccountsQuota(context, viewModelScope)
     }
 
     fun retryAfterAccountVerification(context: Context) {

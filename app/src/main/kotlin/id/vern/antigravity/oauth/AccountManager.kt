@@ -256,7 +256,7 @@ object AccountManager {
             current[index] = item.copy(
                 tier = tier?.uppercase() ?: item.tier,
                 remainingQuotaPercent = remainingPercent ?: item.remainingQuotaPercent,
-                quotaResetText = resetText ?: if (remainingPercent == 100) null else item.quotaResetText,
+                quotaResetText = if (remainingPercent != null) resetText else item.quotaResetText,
                 quotaUpdatedAt = System.currentTimeMillis()
             )
             persist(context, getActiveAccountId(context), current)
