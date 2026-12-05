@@ -514,18 +514,12 @@ fun ModelSelectorDialog(
                     else -> AntigravityGreen
                 }
 
-                if ((hasZeroQuota || showAccountSwitcher) && (onSwitchAccount != null || onAddGoogleAccount != null)) {
+                if (hasZeroQuota && (onSwitchAccount != null || onAddGoogleAccount != null)) {
                     GoogleAccountSwitcherCard(
                         activeUserEmail = activeUserEmail,
                         accounts = accounts,
-                        onSwitchAccount = { acc ->
-                            showAccountSwitcher = false
-                            onSwitchAccount?.invoke(acc)
-                        },
-                        onAddGoogleAccount = {
-                            showAccountSwitcher = false
-                            onAddGoogleAccount?.invoke()
-                        }
+                        onSwitchAccount = { acc -> onSwitchAccount?.invoke(acc) },
+                        onAddGoogleAccount = { onAddGoogleAccount?.invoke() }
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                 }
@@ -583,6 +577,83 @@ fun ModelSelectorDialog(
             onAddGoogleAccount = onAddGoogleAccount,
             onDismiss = { showUsageDialog = false }
         )
+    }
+
+    if (showAccountSwitcher) {
+        AccountSwitcherDialog(
+            activeUserEmail = activeUserEmail,
+            accounts = accounts,
+            onSwitchAccount = { acc ->
+                showAccountSwitcher = false
+                onSwitchAccount?.invoke(acc)
+            },
+            onAddGoogleAccount = {
+                showAccountSwitcher = false
+                onAddGoogleAccount?.invoke()
+            },
+            onDismiss = { showAccountSwitcher = false }
+        )
+    }
+}
+
+@Composable
+fun AccountSwitcherDialog(
+    activeUserEmail: String?,
+    accounts: List<StoredAccount>,
+    onSwitchAccount: (StoredAccount) -> Unit,
+    onAddGoogleAccount: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        DialogBlurEffect()
+        Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = MaterialTheme.colorScheme.surface,
+            tonalElevation = 6.dp,
+            shadowElevation = 16.dp,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)),
+            modifier = Modifier
+                .widthIn(min = 320.dp, max = 400.dp)
+                .fillMaxWidth(0.92f)
+                .wrapContentHeight()
+                .padding(16.dp)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "Switch / Add Account",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(onClick = onDismiss) {
+                        Text(
+                            text = "Close",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                GoogleAccountSwitcherCard(
+                    activeUserEmail = activeUserEmail,
+                    accounts = accounts,
+                    onSwitchAccount = onSwitchAccount,
+                    onAddGoogleAccount = onAddGoogleAccount
+                )
+            }
+        }
     }
 }
 
