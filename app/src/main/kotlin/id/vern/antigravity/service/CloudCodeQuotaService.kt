@@ -504,7 +504,7 @@ object CloudCodeQuotaService {
         return picker
     }
 
-    private fun parseQuotaSummaryResponse(
+    internal fun parseQuotaSummaryResponse(
         respStr: String,
         modelsRespStr: String? = null,
         tier: CodeAssistTier? = null,
