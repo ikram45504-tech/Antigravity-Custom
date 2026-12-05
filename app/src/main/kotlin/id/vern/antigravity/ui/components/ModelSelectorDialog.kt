@@ -650,10 +650,42 @@ fun AccountSwitcherDialog(
                     activeUserEmail = activeUserEmail,
                     accounts = accounts,
                     onSwitchAccount = onSwitchAccount,
-                    onAddGoogleAccount = onAddGoogleAccount
+                    onAddGoogleAccount = onAddGoogleAccount,
+                    showActiveAccount = true
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun AccountTierBadge(tierType: SubscriptionTierType) {
+    Surface(
+        shape = RoundedCornerShape(8.dp),
+        color = when (tierType) {
+            SubscriptionTierType.ULTRA -> MaterialTheme.colorScheme.tertiary.copy(alpha = 0.16f)
+            SubscriptionTierType.PRO -> AntigravityBlue.copy(alpha = 0.16f)
+            SubscriptionTierType.ENTERPRISE -> MaterialTheme.colorScheme.secondary.copy(alpha = 0.16f)
+            else -> MaterialTheme.colorScheme.surfaceVariant
+        }
+    ) {
+        Text(
+            text = when (tierType) {
+                SubscriptionTierType.ULTRA -> "ULTRA"
+                SubscriptionTierType.PRO -> "PRO"
+                SubscriptionTierType.ENTERPRISE -> "ENTERPRISE"
+                else -> "FREE"
+            },
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+            fontWeight = FontWeight.Bold,
+            color = when (tierType) {
+                SubscriptionTierType.ULTRA -> MaterialTheme.colorScheme.tertiary
+                SubscriptionTierType.PRO -> AntigravityBlue
+                SubscriptionTierType.ENTERPRISE -> MaterialTheme.colorScheme.secondary
+                else -> MaterialTheme.colorScheme.onSurfaceVariant
+            },
+            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+        )
     }
 }
 
@@ -664,8 +696,12 @@ fun GoogleAccountSwitcherCard(
     onSwitchAccount: (StoredAccount) -> Unit,
     onAddGoogleAccount: () -> Unit,
     actionLabel: String = "Switch",
+    showActiveAccount: Boolean = false,
     modifier: Modifier = Modifier
 ) {
+    val activeAccount = remember(accounts, activeUserEmail) {
+        accounts.firstOrNull { it.email.equals(activeUserEmail, ignoreCase = true) }
+    }
     val otherAccounts = remember(accounts, activeUserEmail) {
         accounts
             .filter { !it.email.equals(activeUserEmail, ignoreCase = true) }
@@ -693,6 +729,99 @@ fun GoogleAccountSwitcherCard(
             modifier = Modifier.padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
+            if (showActiveAccount && activeAccount != null) {
+                Text(
+                    text = "Current Account",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = AntigravityGreen.copy(alpha = 0.08f),
+                    border = BorderStroke(1.dp, AntigravityGreen.copy(alpha = 0.35f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 8.dp, vertical = 8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Person,
+                            contentDescription = null,
+                            tint = AntigravityGreen,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = activeAccount.name.ifBlank { activeAccount.email },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false)
+                                )
+                                AccountTierBadge(activeAccount.tierType)
+                            }
+                            Text(
+                                text = activeAccount.email,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            val activePct = activeAccount.remainingQuotaPercent
+                            if (activePct != null) {
+                                val quotaColor = when {
+                                    activePct <= 0 -> MaterialTheme.colorScheme.error
+                                    activePct < 50 -> Color(0xFFF59E0B)
+                                    else -> AntigravityGreen
+                                }
+                                val quotaLabel = buildString {
+                                    append("$activePct% quota")
+                                    if (!activeAccount.quotaResetText.isNullOrBlank()) {
+                                        append(" · ")
+                                        append(activeAccount.quotaResetText)
+                                    }
+                                }
+                                Text(
+                                    text = quotaLabel,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                    fontWeight = FontWeight.Medium,
+                                    color = quotaColor,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Check,
+                                contentDescription = "Active",
+                                tint = AntigravityGreen,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Text(
+                                text = "Active",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = AntigravityGreen
+                            )
+                        }
+                    }
+                }
+            }
             if (otherAccounts.isNotEmpty()) {
                 Text(
                     text = "Switch Google Account",
@@ -732,33 +861,7 @@ fun GoogleAccountSwitcherCard(
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f, fill = false)
                                 )
-                                Surface(
-                                    shape = RoundedCornerShape(8.dp),
-                                    color = when (acc.tierType) {
-                                        SubscriptionTierType.ULTRA -> MaterialTheme.colorScheme.tertiary.copy(alpha = 0.16f)
-                                        SubscriptionTierType.PRO -> AntigravityBlue.copy(alpha = 0.16f)
-                                        SubscriptionTierType.ENTERPRISE -> MaterialTheme.colorScheme.secondary.copy(alpha = 0.16f)
-                                        else -> MaterialTheme.colorScheme.surfaceVariant
-                                    }
-                                ) {
-                                    Text(
-                                        text = when (acc.tierType) {
-                                            SubscriptionTierType.ULTRA -> "ULTRA"
-                                            SubscriptionTierType.PRO -> "PRO"
-                                            SubscriptionTierType.ENTERPRISE -> "ENTERPRISE"
-                                            else -> "FREE"
-                                        },
-                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
-                                        fontWeight = FontWeight.Bold,
-                                        color = when (acc.tierType) {
-                                            SubscriptionTierType.ULTRA -> MaterialTheme.colorScheme.tertiary
-                                            SubscriptionTierType.PRO -> AntigravityBlue
-                                            SubscriptionTierType.ENTERPRISE -> MaterialTheme.colorScheme.secondary
-                                            else -> MaterialTheme.colorScheme.onSurfaceVariant
-                                        },
-                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
-                                    )
-                                }
+                                AccountTierBadge(acc.tierType)
                             }
                             Text(
                                 text = acc.email,
