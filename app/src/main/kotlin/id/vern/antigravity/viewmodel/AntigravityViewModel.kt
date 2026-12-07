@@ -2939,7 +2939,7 @@ class AntigravityViewModel : ViewModel() {
                         updateMessagesForConv(convId) { list ->
                             list.mapNotNull { msg ->
                                 if (msg.role == MessageRole.ASSISTANT && msg.status == MessageStatus.SENDING) {
-                                    if (msg.content.isNotBlank()) msg.copy(status = MessageStatus.SENT) else null
+                                    if (msg.content.isNotBlank()) msg.copy(status = MessageStatus.SENT, timestamp = System.currentTimeMillis()) else null
                                 } else msg
                             }
                         }
@@ -2955,7 +2955,8 @@ class AntigravityViewModel : ViewModel() {
                                         msg.copy(
                                             status = MessageStatus.ERROR,
                                             content = errorText,
-                                            thinking = null
+                                            thinking = null,
+                                            timestamp = System.currentTimeMillis()
                                         )
                                     } else msg
                                 }

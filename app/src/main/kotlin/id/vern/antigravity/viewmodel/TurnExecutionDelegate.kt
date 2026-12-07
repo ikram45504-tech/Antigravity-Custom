@@ -826,6 +826,7 @@ class TurnExecutionDelegate {
         callbacks.addLog("Agent", "Turn completed ($durText). Output: ${finalContent.take(150)}")
         TerminalSessionManager.appendAgyLine("[AGY] Turn $currentTurn completed ($durText)")
 
+        val turnEndTimeMs = System.currentTimeMillis()
         effectiveCallbacks.updateMessages(convId) { list ->
             list.map { msg ->
                 if (msg.id == assistantMsgId) {
@@ -841,6 +842,7 @@ class TurnExecutionDelegate {
                         status = if (exitCode == 0) MessageStatus.SENT else MessageStatus.ERROR,
                         content = finalContent,
                         thinking = finalThinking,
+                        timestamp = turnEndTimeMs,
                         durationText = durText,
                         actionSummary = actSummary,
                         fileChanges = turnChanges,

@@ -95,6 +95,24 @@ import id.vern.antigravity.data.TurnFileChanges
 import id.vern.antigravity.ui.theme.AntigravityAmber
 import id.vern.antigravity.ui.theme.AntigravityBlue
 import id.vern.antigravity.ui.theme.AntigravityRed
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
+
+internal fun formatMessageEndTime(
+    timestampMs: Long,
+    is24Hour: Boolean,
+    locale: Locale = Locale.getDefault(),
+    timeZone: TimeZone = TimeZone.getDefault()
+): String {
+    if (timestampMs <= 0L) return ""
+    val pattern = if (is24Hour) "HH:mm" else "h:mm a"
+    val sdf = SimpleDateFormat(pattern, locale).apply {
+        this.timeZone = timeZone
+    }
+    return sdf.format(Date(timestampMs))
+}
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -785,53 +803,76 @@ fun ChatBubble(
                         )
 
                         val toastCopiedMsg = stringResource(R.string.chat_toast_copied)
+                        val is24Hour = remember(context) {
+                            android.text.format.DateFormat.is24HourFormat(context)
+                        }
+                        val endTimeText = remember(message.timestamp, message.status, is24Hour) {
+                            if (message.status != MessageStatus.SENDING && message.timestamp > 0L) {
+                                formatMessageEndTime(message.timestamp, is24Hour)
+                            } else {
+                                ""
+                            }
+                        }
                         Row(
-                            horizontalArrangement = Arrangement.End,
+                            horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(top = 8.dp)
                         ) {
-                            if (message.status == MessageStatus.SENT) {
+                            if (endTimeText.isNotEmpty()) {
+                                Text(
+                                    text = endTimeText,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
+                                )
+                            } else {
+                                Spacer(modifier = Modifier.width(1.dp))
+                            }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                if (message.status == MessageStatus.SENT) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .clickable { isSelectionEnabled = !isSelectionEnabled }
+                                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.SelectAll,
+                                            contentDescription = null,
+                                            tint = if (isSelectionEnabled) AntigravityBlue else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                                            modifier = Modifier.size(13.dp)
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                }
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(6.dp))
-                                        .clickable { isSelectionEnabled = !isSelectionEnabled }
+                                        .clickable {
+                                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                            clipboard.setPrimaryClip(ClipData.newPlainText(context.getString(R.string.chat_assistant_response), message.content))
+                                            Toast.makeText(context, toastCopiedMsg, Toast.LENGTH_SHORT).show()
+                                        }
                                         .padding(horizontal = 6.dp, vertical = 2.dp)
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Default.SelectAll,
-                                        contentDescription = null,
-                                        tint = if (isSelectionEnabled) AntigravityBlue else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                                        imageVector = Icons.Default.ContentCopy,
+                                        contentDescription = stringResource(R.string.chat_btn_copy),
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                                         modifier = Modifier.size(13.dp)
                                     )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(
+                                        text = stringResource(R.string.chat_btn_copy),
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+                                    )
                                 }
-                                Spacer(modifier = Modifier.width(4.dp))
-                            }
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .clickable {
-                                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                        clipboard.setPrimaryClip(ClipData.newPlainText(context.getString(R.string.chat_assistant_response), message.content))
-                                        Toast.makeText(context, toastCopiedMsg, Toast.LENGTH_SHORT).show()
-                                    }
-                                    .padding(horizontal = 6.dp, vertical = 2.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.ContentCopy,
-                                    contentDescription = stringResource(R.string.chat_btn_copy),
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                                    modifier = Modifier.size(13.dp)
-                                )
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text(
-                                    text = stringResource(R.string.chat_btn_copy),
-                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
-                                )
                             }
                         }
                     }
