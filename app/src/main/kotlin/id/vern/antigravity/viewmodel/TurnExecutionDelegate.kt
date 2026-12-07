@@ -14,6 +14,7 @@ import id.vern.antigravity.data.MessageStatus
 import id.vern.antigravity.data.RunningSubagent
 import id.vern.antigravity.data.TurnFileChanges
 import id.vern.antigravity.executor.EngineExecutor
+import id.vern.antigravity.integrations.ProjectIntegrationsManager
 import id.vern.antigravity.oauth.OAuthManager
 import id.vern.antigravity.service.AgyModelsService
 import id.vern.antigravity.service.PromptCompletionNotifier
@@ -1207,7 +1208,13 @@ class TurnExecutionDelegate {
             }
 
             // 3. session/prompt
-            val basePrompt = expandMentionsContext(context, prompt, validWsDir)
+            val rawBasePrompt = expandMentionsContext(context, prompt, validWsDir)
+            val envHint = if (!rawBasePrompt.trimStart().startsWith("/")) {
+                ProjectIntegrationsManager.describeAvailableEnvVars(context, validWsDir)
+            } else {
+                null
+            }
+            val basePrompt = if (!envHint.isNullOrBlank()) "$envHint\n\n$rawBasePrompt" else rawBasePrompt
             val fullText = if (stagedAttachments.isNotEmpty()) {
                 buildString {
                     append(basePrompt)

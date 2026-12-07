@@ -136,4 +136,38 @@ class ProjectIntegrationsManagerTest {
         assertEquals("web,admin", env["VERCEL_PROJECTS"])
         assertEquals("ref_1,ref_2", env["SUPABASE_PROJECTS"])
     }
+
+    @Test
+    fun `buildManagedMcpServersFromBinding emits distinct Cloudflare MCP entries for multiple tokens`() {
+        val multiAccounts = accountsById + (
+            "c-acc-2" to CloudAccount("c-acc-2", CloudProvider.CLOUDFLARE, "Second CF", "cf2", "cf_tok_2")
+        )
+        val binding = ProjectIntegrationBinding(
+            projectPath = "/projects/multi-saas",
+            cloudflareBindings = listOf(
+                CloudflarePagesBinding("c-acc", "cf_acc_1", "Main CF", "site-a", "site-a", injectEnv = true, syncMcp = true),
+                CloudflarePagesBinding("c-acc-2", "cf_acc_2", "Second CF", "site-b", "site-b", injectEnv = true, syncMcp = true)
+            )
+        )
+
+        val servers = ProjectIntegrationsManager.buildManagedMcpServersFromBinding(binding, multiAccounts)
+        assertEquals("Bearer cf_tok_1", servers[ProjectIntegrationsManager.MCP_KEY_CLOUDFLARE]?.headers?.get("Authorization"))
+        assertEquals("Bearer cf_tok_2", servers["${ProjectIntegrationsManager.MCP_KEY_CLOUDFLARE}-2"]?.headers?.get("Authorization"))
+        assertNull(servers["${ProjectIntegrationsManager.MCP_KEY_CLOUDFLARE}-3"])
+    }
+
+    @Test
+    fun `describeAvailableEnvVarsFromKeys lists exported env names without token values`() {
+        assertNull(ProjectIntegrationsManager.describeAvailableEnvVarsFromKeys(emptySet(), setOf("GIT_CONFIG_GLOBAL")))
+
+        val hint = ProjectIntegrationsManager.describeAvailableEnvVarsFromKeys(
+            runtimeEnvKeys = setOf("CLOUDFLARE_API_TOKEN", "CF_PAGES_PROJECT_1_TOKEN", "CF_PAGES_PROJECT_2_TOKEN"),
+            gitEnvKeys = setOf("GIT_CONFIG_GLOBAL", "GITHUB_TOKEN", "GH_TOKEN")
+        )!!
+        assertTrue(hint.contains("GITHUB_TOKEN"))
+        assertTrue(hint.contains("GH_TOKEN"))
+        assertTrue(hint.contains("CLOUDFLARE_API_TOKEN"))
+        assertTrue(hint.contains("CF_PAGES_PROJECT_2_TOKEN"))
+        assertTrue(!hint.contains("GIT_CONFIG_GLOBAL"))
+    }
 }

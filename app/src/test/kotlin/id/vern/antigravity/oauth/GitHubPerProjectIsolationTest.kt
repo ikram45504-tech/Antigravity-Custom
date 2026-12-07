@@ -56,4 +56,17 @@ class GitHubPerProjectIsolationTest {
     fun `safeProfileDirName normalizes login cleanly`() {
         assertEquals("octo_cat-1", GitHubAuthManager.safeProfileDirName(" Octo/Cat-1 "))
     }
+
+    @Test
+    fun `buildGitEnvMap exports GITHUB_TOKEN and GH_TOKEN only when bound`() {
+        val boundEnv = GitHubAuthManager.buildGitEnvMap("/data/files/.gemini/git-profiles/octocat/gitconfig", "ghp_bound_123")
+        assertEquals("/data/files/.gemini/git-profiles/octocat/gitconfig", boundEnv["GIT_CONFIG_GLOBAL"])
+        assertEquals("ghp_bound_123", boundEnv["GITHUB_TOKEN"])
+        assertEquals("ghp_bound_123", boundEnv["GH_TOKEN"])
+
+        val unboundEnv = GitHubAuthManager.buildGitEnvMap("/data/files/.gemini/git-profiles/_unbound/gitconfig", null)
+        assertEquals("/data/files/.gemini/git-profiles/_unbound/gitconfig", unboundEnv["GIT_CONFIG_GLOBAL"])
+        assertFalse(unboundEnv.containsKey("GITHUB_TOKEN"))
+        assertFalse(unboundEnv.containsKey("GH_TOKEN"))
+    }
 }

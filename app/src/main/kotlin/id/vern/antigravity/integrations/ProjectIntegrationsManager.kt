@@ -553,6 +553,29 @@ object ProjectIntegrationsManager {
         return buildRuntimeEnvFromBinding(binding, accountsById)
     }
 
+    /**
+     * Returns a non-secret prompt note listing ONLY the integration environment variable names
+     * exported to the workspace shell (never secret values), or null when none are active.
+     */
+    internal fun describeAvailableEnvVarsFromKeys(
+        runtimeEnvKeys: Set<String>,
+        gitEnvKeys: Set<String>
+    ): String? {
+        val keys = linkedSetOf<String>()
+        if ("GITHUB_TOKEN" in gitEnvKeys) keys.add("GITHUB_TOKEN")
+        if ("GH_TOKEN" in gitEnvKeys) keys.add("GH_TOKEN")
+        keys.addAll(runtimeEnvKeys)
+        if (keys.isEmpty()) return null
+        return "<project_integrations_env>Connected project credentials are already exported in shell environment variables (do not look for local token files or ask the user to paste tokens): ${keys.joinToString(", ")}</project_integrations_env>"
+    }
+
+    fun describeAvailableEnvVars(context: Context, workingDir: File?): String? {
+        val dirPath = workingDir?.absolutePath ?: return null
+        val gitEnv = id.vern.antigravity.oauth.GitHubAuthManager.buildGitEnvForProject(context, File(dirPath))
+        val runtimeEnv = buildRuntimeEnv(context, File(dirPath))
+        return describeAvailableEnvVarsFromKeys(runtimeEnv.keys, gitEnv.keys)
+    }
+
     internal fun buildManagedMcpServersFromBinding(
         binding: ProjectIntegrationBinding?,
         accountsById: Map<String, CloudAccount>
@@ -589,9 +612,16 @@ object ProjectIntegrationsManager {
             null
         }
 
-        val cf = binding?.cloudflare?.takeIf { it.syncMcp }
-        val cfAcc = cf?.let { accountsById[it.accountId] }?.takeIf { it.provider == CloudProvider.CLOUDFLARE }
-        updates[MCP_KEY_CLOUDFLARE] = if (cf != null && cfAcc != null) {
+        val enabledCfAccounts = binding?.cloudflareBindings
+            .orEmpty()
+            .filter { it.syncMcp }
+            .distinctBy { it.accountId }
+            .mapNotNull { cf ->
+                val acc = accountsById[cf.accountId]?.takeIf { it.provider == CloudProvider.CLOUDFLARE && it.token.isNotBlank() }
+                if (acc != null) cf to acc else null
+            }
+
+        updates[MCP_KEY_CLOUDFLARE] = enabledCfAccounts.firstOrNull()?.let { (_, cfAcc) ->
             McpServerItem(
                 name = MCP_KEY_CLOUDFLARE,
                 url = "https://bindings.mcp.cloudflare.com/mcp",
@@ -600,8 +630,21 @@ object ProjectIntegrationsManager {
                 isRemote = true,
                 isEnabled = true
             )
-        } else {
-            null
+        }
+
+        for (slot in 2..5) {
+            val key = "$MCP_KEY_CLOUDFLARE-$slot"
+            val entry = enabledCfAccounts.getOrNull(slot - 1)
+            updates[key] = entry?.let { (_, cfAcc) ->
+                McpServerItem(
+                    name = key,
+                    url = "https://bindings.mcp.cloudflare.com/mcp",
+                    headers = mapOf("Authorization" to "Bearer ${cfAcc.token}"),
+                    source = "Project",
+                    isRemote = true,
+                    isEnabled = true
+                )
+            }
         }
 
         return updates

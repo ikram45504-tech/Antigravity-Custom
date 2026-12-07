@@ -351,15 +351,18 @@ private fun LinkedBindingItemCard(
     title: String,
     subtitle: String,
     isActive: Boolean,
+    isRuntimeActive: Boolean = true,
+    showPrimaryBadge: Boolean = false,
     onSetActive: () -> Unit,
     onUnlink: () -> Unit
 ) {
+    val highlightActive = isActive || isRuntimeActive
     Surface(
         shape = RoundedCornerShape(8.dp),
-        color = if (isActive) AntigravityGreen.copy(alpha = 0.09f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+        color = if (highlightActive) AntigravityGreen.copy(alpha = 0.09f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
         border = BorderStroke(
             width = 1.dp,
-            color = if (isActive) AntigravityGreen.copy(alpha = 0.45f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+            color = if (highlightActive) AntigravityGreen.copy(alpha = 0.45f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
         ),
         modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)
     ) {
@@ -373,11 +376,12 @@ private fun LinkedBindingItemCard(
                         text = title,
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.SemiBold,
-                        color = if (isActive) AntigravityGreen else MaterialTheme.colorScheme.onSurface,
+                        color = if (highlightActive) AntigravityGreen else MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
                     )
-                    if (isActive) {
+                    if (isRuntimeActive) {
                         Surface(
                             shape = RoundedCornerShape(4.dp),
                             color = AntigravityGreen.copy(alpha = 0.18f)
@@ -388,6 +392,21 @@ private fun LinkedBindingItemCard(
                                 fontSize = 9.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = AntigravityGreen,
+                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                            )
+                        }
+                    }
+                    if (showPrimaryBadge && isActive) {
+                        Surface(
+                            shape = RoundedCornerShape(4.dp),
+                            color = AntigravityBlue.copy(alpha = 0.18f)
+                        ) {
+                            Text(
+                                text = "PRIMARY",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = AntigravityBlue,
                                 modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
                             )
                         }
@@ -408,7 +427,7 @@ private fun LinkedBindingItemCard(
                     onClick = onSetActive,
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
                 ) {
-                    Text("Set Active", fontSize = 11.sp)
+                    Text("Set Primary", fontSize = 11.sp)
                 }
             }
             IconButton(onClick = onUnlink, modifier = Modifier.size(32.dp)) {
@@ -419,6 +438,35 @@ private fun LinkedBindingItemCard(
                     modifier = Modifier.size(16.dp)
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun ResourceLinkActionButton(
+    isLinked: Boolean,
+    onLink: () -> Unit,
+    onUnlink: () -> Unit
+) {
+    if (isLinked) {
+        OutlinedButton(
+            onClick = onUnlink,
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = AntigravityGreen),
+            border = BorderStroke(1.dp, AntigravityGreen.copy(alpha = 0.5f)),
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+        ) {
+            Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(14.dp))
+            Spacer(modifier = Modifier.width(4.dp))
+            Text("Linked", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+        }
+    } else {
+        OutlinedButton(
+            onClick = onLink,
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+        ) {
+            Icon(Icons.Default.Link, contentDescription = null, modifier = Modifier.size(14.dp))
+            Spacer(modifier = Modifier.width(4.dp))
+            Text("Link", fontSize = 12.sp)
         }
     }
 }
@@ -694,6 +742,8 @@ private fun VercelTabContent(
                         title = item.projectName,
                         subtitle = sub,
                         isActive = idx == 0,
+                        isRuntimeActive = item.injectEnv || item.syncMcp,
+                        showPrimaryBadge = boundList.size > 1,
                         onSetActive = {
                             viewModel.setActiveVercelProject(context, effectiveProjectPath, item.projectId)
                         },
@@ -888,20 +938,19 @@ private fun VercelTabContent(
                             ) {
                                 Text("Deploys", fontSize = 11.sp)
                             }
-                            OutlinedButton(
-                                onClick = {
+                            ResourceLinkActionButton(
+                                isLinked = boundList.any { it.projectId == proj.id },
+                                onLink = {
                                     if (effectiveProjectPath.isBlank()) {
                                         Toast.makeText(context, "Select a project workspace first", Toast.LENGTH_SHORT).show()
                                     } else {
                                         viewModel.bindVercelToProject(context, effectiveProjectPath, activeAccount.id, proj)
                                     }
                                 },
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
-                            ) {
-                                Icon(Icons.Default.Link, contentDescription = null, modifier = Modifier.size(14.dp))
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text("Link", fontSize = 12.sp)
-                            }
+                                onUnlink = {
+                                    viewModel.unbindVercelFromProject(context, effectiveProjectPath, proj.id)
+                                }
+                            )
                         }
                     }
                 }
@@ -971,6 +1020,8 @@ private fun SupabaseTabContent(
                         title = item.projectName,
                         subtitle = sub,
                         isActive = idx == 0,
+                        isRuntimeActive = item.injectEnv || item.syncMcp,
+                        showPrimaryBadge = boundList.size > 1,
                         onSetActive = {
                             viewModel.setActiveSupabaseProject(context, effectiveProjectPath, item.projectRef)
                         },
@@ -1124,20 +1175,19 @@ private fun SupabaseTabContent(
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
-                            OutlinedButton(
-                                onClick = {
+                            ResourceLinkActionButton(
+                                isLinked = boundList.any { it.projectRef == proj.ref },
+                                onLink = {
                                     if (effectiveProjectPath.isBlank()) {
                                         Toast.makeText(context, "Select a project workspace first", Toast.LENGTH_SHORT).show()
                                     } else {
                                         viewModel.bindSupabaseToProject(context, effectiveProjectPath, activeAccount.id, proj)
                                     }
                                 },
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
-                            ) {
-                                Icon(Icons.Default.Link, contentDescription = null, modifier = Modifier.size(14.dp))
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text("Link", fontSize = 12.sp)
-                            }
+                                onUnlink = {
+                                    viewModel.unbindSupabaseFromProject(context, effectiveProjectPath, proj.ref)
+                                }
+                            )
                         }
                     }
                 }
@@ -1187,6 +1237,8 @@ private fun CloudflarePagesTabContent(
                         title = item.pagesProjectName,
                         subtitle = subText,
                         isActive = idx == 0,
+                        isRuntimeActive = item.injectEnv || item.syncMcp,
+                        showPrimaryBadge = boundList.size > 1,
                         onSetActive = {
                             viewModel.setActiveCloudflarePages(context, effectiveProjectPath, item.cfAccountId, item.pagesProjectName)
                         },
@@ -1352,8 +1404,11 @@ private fun CloudflarePagesTabContent(
                             ) {
                                 Text("Deploys", fontSize = 11.sp)
                             }
-                            OutlinedButton(
-                                onClick = {
+                            ResourceLinkActionButton(
+                                isLinked = boundList.any {
+                                    it.pagesProjectName == proj.name && it.cfAccountId == proj.accountId
+                                },
+                                onLink = {
                                     if (effectiveProjectPath.isBlank()) {
                                         Toast.makeText(context, "Select a project workspace first", Toast.LENGTH_SHORT).show()
                                     } else {
@@ -1367,12 +1422,15 @@ private fun CloudflarePagesTabContent(
                                         )
                                     }
                                 },
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
-                            ) {
-                                Icon(Icons.Default.Link, contentDescription = null, modifier = Modifier.size(14.dp))
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text("Link", fontSize = 12.sp)
-                            }
+                                onUnlink = {
+                                    viewModel.unbindCloudflareFromProject(
+                                        context,
+                                        effectiveProjectPath,
+                                        proj.accountId,
+                                        proj.name
+                                    )
+                                }
+                            )
                         }
                     }
                 }

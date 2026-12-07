@@ -375,23 +375,34 @@ object GitHubAuthManager {
         }
     }
 
+    internal fun buildGitEnvMap(cfgPath: String, accessToken: String?): Map<String, String> {
+        val env = LinkedHashMap<String, String>()
+        env["GIT_CONFIG_GLOBAL"] = cfgPath
+        val tok = accessToken?.trim().orEmpty()
+        if (tok.isNotEmpty()) {
+            env["GITHUB_TOKEN"] = tok
+            env["GH_TOKEN"] = tok
+        }
+        return env
+    }
+
     fun buildGitEnvForAccount(context: Context, login: String?): Map<String, String> {
         val unbound = ensureUnboundProfileConfig(context)
         val cleanLogin = login?.trim().orEmpty()
         if (cleanLogin.isEmpty()) {
-            return mapOf("GIT_CONFIG_GLOBAL" to unbound.absolutePath)
+            return buildGitEnvMap(unbound.absolutePath, null)
         }
         val account = getAccounts(context).firstOrNull { it.login.equals(cleanLogin, ignoreCase = true) }
-            ?: return mapOf("GIT_CONFIG_GLOBAL" to unbound.absolutePath)
+            ?: return buildGitEnvMap(unbound.absolutePath, null)
         val cfg = writeAccountProfile(context, account)
-        return mapOf("GIT_CONFIG_GLOBAL" to cfg.absolutePath)
+        return buildGitEnvMap(cfg.absolutePath, account.accessToken)
     }
 
     fun buildGitEnvForProject(context: Context, workingDir: File?): Map<String, String> {
         val unbound = ensureUnboundProfileConfig(context)
-        val dirPath = workingDir?.absolutePath ?: return mapOf("GIT_CONFIG_GLOBAL" to unbound.absolutePath)
+        val dirPath = workingDir?.absolutePath ?: return buildGitEnvMap(unbound.absolutePath, null)
         val boundLogin = ProjectIntegrationsManager.getBindingForProject(context, dirPath)?.github?.accountLogin
-            ?: return mapOf("GIT_CONFIG_GLOBAL" to unbound.absolutePath)
+            ?: return buildGitEnvMap(unbound.absolutePath, null)
         return buildGitEnvForAccount(context, boundLogin)
     }
 
