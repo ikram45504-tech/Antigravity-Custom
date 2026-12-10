@@ -49,7 +49,6 @@ object PermissionConfigService {
     private val GRANT_REGEX = Regex("^([^(]+)\\((.*)\\)$")
     private val DEFAULT_HEADLESS_ALLOW_GRANTS = listOf(
         "command(*)",
-        "unsandboxed(*)",
         "read_file(*)",
         "write_file(*)",
         "read_url(*)",
