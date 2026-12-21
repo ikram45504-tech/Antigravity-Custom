@@ -252,10 +252,11 @@ fun ChatScreen(
         if (ext in setOf("png", "jpg", "jpeg", "gif", "webp", "bmp", "heic", "heif")) {
             val fileObj = File(cleanPath)
             previewImageAttachment = AttachedFile(
+                uri = android.net.Uri.fromFile(fileObj),
                 name = fileObj.name.ifBlank { "image.$ext" },
-                uri = cleanPath,
-                localPath = cleanPath,
-                mimeType = "image/*"
+                sizeBytes = if (fileObj.exists()) fileObj.length() else 0L,
+                mimeType = "image/*",
+                localPath = cleanPath
             )
         } else {
             fileToOpenInEditor = cleanPath
