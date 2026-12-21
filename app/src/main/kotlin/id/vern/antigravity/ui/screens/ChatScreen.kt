@@ -245,6 +245,25 @@ fun ChatScreen(
     var previewImageAttachment by remember { mutableStateOf<AttachedFile?>(null) }
     val coroutineScope = rememberCoroutineScope()
 
+    val openChatFileLink: (String) -> Unit = { rawPath ->
+        val cleanPath = rawPath.trim()
+            .let { if (it.startsWith("file://", ignoreCase = true)) it.substring(7).substringBefore("?").substringBefore("#") else it }
+        val ext = cleanPath.substringAfterLast('.', "").lowercase()
+        if (ext in setOf("png", "jpg", "jpeg", "gif", "webp", "bmp", "heic", "heif")) {
+            val fileObj = File(cleanPath)
+            previewImageAttachment = AttachedFile(
+                name = fileObj.name.ifBlank { "image.$ext" },
+                uri = cleanPath,
+                localPath = cleanPath,
+                mimeType = "image/*"
+            )
+        } else {
+            fileToOpenInEditor = cleanPath
+            detailsBottomSheetTab = 3
+            showDetailsBottomSheet = true
+        }
+    }
+
     val openChatAttachment: (AttachedFile) -> Unit = { file ->
         val isImage = file.mimeType.startsWith("image/") ||
             file.name.endsWith(".png", ignoreCase = true) ||
@@ -1145,11 +1164,7 @@ fun ChatScreen(
                                         ChatBubble(
                                             message = message,
                                             verboseThinking = verboseThinking,
-                                            onOpenFile = { path ->
-                                                fileToOpenInEditor = path
-                                                detailsBottomSheetTab = 3
-                                                showDetailsBottomSheet = true
-                                            },
+                                            onOpenFile = openChatFileLink,
                                             onOpenTerminal = { cmd ->
                                                 viewModel.requestOpenTerminal(cmd)
                                             },
@@ -1174,11 +1189,7 @@ fun ChatScreen(
                                             ChatBubble(
                                                 message = userMsg,
                                                 verboseThinking = verboseThinking,
-                                                onOpenFile = { path ->
-                                                    fileToOpenInEditor = path
-                                                    detailsBottomSheetTab = 3
-                                                    showDetailsBottomSheet = true
-                                                },
+                                                onOpenFile = openChatFileLink,
                                                 onOpenTerminal = { cmd ->
                                                     viewModel.requestOpenTerminal(cmd)
                                                 },
@@ -1199,11 +1210,7 @@ fun ChatScreen(
                                         ChatBubble(
                                             message = message,
                                             verboseThinking = verboseThinking,
-                                            onOpenFile = { path ->
-                                                fileToOpenInEditor = path
-                                                detailsBottomSheetTab = 3
-                                                showDetailsBottomSheet = true
-                                            },
+                                            onOpenFile = openChatFileLink,
                                             onOpenTerminal = { cmd ->
                                                 viewModel.requestOpenTerminal(cmd)
                                             },
@@ -1222,11 +1229,7 @@ fun ChatScreen(
                                         ChatBubble(
                                             message = message,
                                             verboseThinking = verboseThinking,
-                                            onOpenFile = { path ->
-                                                fileToOpenInEditor = path
-                                                detailsBottomSheetTab = 3
-                                                showDetailsBottomSheet = true
-                                            },
+                                            onOpenFile = openChatFileLink,
                                             onOpenTerminal = { cmd ->
                                                 viewModel.requestOpenTerminal(cmd)
                                             },

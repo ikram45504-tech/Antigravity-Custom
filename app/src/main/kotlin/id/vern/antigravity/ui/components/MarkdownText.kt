@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -43,6 +44,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -56,15 +58,18 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
 import id.vern.antigravity.R
 import id.vern.antigravity.ui.theme.AntigravityBlue
 import id.vern.antigravity.ui.theme.AntigravityGreen
+import java.io.File
 
 sealed class MarkdownElement {
     data class Heading(val level: Int, val text: String) : MarkdownElement()
     data class CodeBlock(val language: String, val code: String) : MarkdownElement()
     data class ListItem(val bullet: String, val text: String) : MarkdownElement()
     data class BlockQuote(val text: String) : MarkdownElement()
+    data class Image(val alt: String, val url: String) : MarkdownElement()
     object Divider : MarkdownElement()
     data class Paragraph(val text: String) : MarkdownElement()
 }
@@ -73,6 +78,7 @@ private val BULLET_REGEX = Regex("""^[-*+]\s+(.*)$""")
 private val NUM_REGEX = Regex("""^(\d+)\.\s+(.*)$""")
 private val BULLET_PREFIX_REGEX = Regex("""^[-*+]\s+""")
 private val NUM_PREFIX_REGEX = Regex("""^\d+\.\s+""")
+private val IMAGE_TOKEN_REGEX = Regex("""!\[([^\]]*)\]\(([^)]+)\)""")
 private val INLINE_TOKEN_REGEX = Regex("""(`[^`]+`|\*\*[^*]+\*\*|\*[^*]+\*|\[[^\]]+\]\([^)]+\)|(?:^|\s)/[A-Za-z][A-Za-z0-9_-]*(?=\s|$|[.,;:!?])|(?:^|\s)@[A-Za-z0-9_./-]+(?=\s|$|[.,;:!?]))""")
 
 private const val ASYNC_MARKDOWN_THRESHOLD = 400
@@ -166,6 +172,18 @@ fun parseMarkdown(content: String): List<MarkdownElement> {
             continue
         }
 
+        val imageLineMatch = IMAGE_TOKEN_REGEX.matchEntire(trimmed)
+        if (imageLineMatch != null) {
+            elements.add(
+                MarkdownElement.Image(
+                    alt = imageLineMatch.groupValues[1].trim(),
+                    url = imageLineMatch.groupValues[2].trim()
+                )
+            )
+            i++
+            continue
+        }
+
         if (trimmed.isEmpty()) {
             i++
             continue
@@ -181,7 +199,8 @@ fun parseMarkdown(content: String): List<MarkdownElement> {
                 curTrim.startsWith(">") ||
                 curTrim == "---" ||
                 BULLET_PREFIX_REGEX.containsMatchIn(curTrim) ||
-                NUM_PREFIX_REGEX.containsMatchIn(curTrim)
+                NUM_PREFIX_REGEX.containsMatchIn(curTrim) ||
+                IMAGE_TOKEN_REGEX.matches(curTrim)
             ) {
                 break
             }
@@ -189,7 +208,7 @@ fun parseMarkdown(content: String): List<MarkdownElement> {
             i++
         }
         if (paraLines.isNotEmpty()) {
-            elements.add(MarkdownElement.Paragraph(paraLines.joinToString(" ")))
+            emitParagraphWithInlineImages(paraLines.joinToString(" "), elements)
         }
     }
     return elements
@@ -505,6 +524,14 @@ fun MarkdownText(
                             )
                         }
 
+                        is MarkdownElement.Image -> {
+                            MarkdownImageCard(
+                                alt = element.alt,
+                                url = element.url,
+                                onOpenLocalFile = onOpenLocalFile
+                            )
+                        }
+
                         is MarkdownElement.Paragraph -> {
                             val annotated = remember(element.text) { parseInlineMarkdownCached(element.text) }
                             FormattedText(
@@ -596,6 +623,95 @@ fun CodeBlockCard(
                     fontSize = 11.5.sp,
                     lineHeight = 16.sp,
                     color = MaterialTheme.colorScheme.onSurface
+                )
+            }
+        }
+    }
+}
+
+private fun emitParagraphWithInlineImages(
+    text: String,
+    elements: MutableList<MarkdownElement>
+) {
+    val matches = IMAGE_TOKEN_REGEX.findAll(text).toList()
+    if (matches.isEmpty()) {
+        elements.add(MarkdownElement.Paragraph(text))
+        return
+    }
+    var cursor = 0
+    for (m in matches) {
+        val before = text.substring(cursor, m.range.first).trim()
+        if (before.isNotEmpty()) {
+            elements.add(MarkdownElement.Paragraph(before))
+        }
+        elements.add(
+            MarkdownElement.Image(
+                alt = m.groupValues[1].trim(),
+                url = m.groupValues[2].trim()
+            )
+        )
+        cursor = m.range.last + 1
+    }
+    val after = text.substring(cursor).trim()
+    if (after.isNotEmpty()) {
+        elements.add(MarkdownElement.Paragraph(after))
+    }
+}
+
+internal fun resolveMarkdownImageModel(rawUrl: String): Any {
+    val clean = rawUrl.trim()
+    return when {
+        clean.startsWith("file://", ignoreCase = true) -> {
+            val localPath = clean.substring(7).substringBefore("?").substringBefore("#")
+            File(localPath)
+        }
+        clean.startsWith("/") -> File(clean)
+        else -> clean
+    }
+}
+
+@Composable
+private fun MarkdownImageCard(
+    alt: String,
+    url: String,
+    onOpenLocalFile: ((String) -> Unit)?
+) {
+    val model = remember(url) { resolveMarkdownImageModel(url) }
+    val clickablePath = remember(url) {
+        val clean = url.trim()
+        if (clean.startsWith("file://", ignoreCase = true)) {
+            clean.substring(7).substringBefore("?").substringBefore("#")
+        } else {
+            clean
+        }
+    }
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(enabled = onOpenLocalFile != null) {
+                onOpenLocalFile?.invoke(clickablePath)
+            }
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            AsyncImage(
+                model = model,
+                contentDescription = alt.ifBlank { "Image" },
+                contentScale = ContentScale.Fit,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 100.dp, max = 320.dp)
+            )
+            if (alt.isNotBlank()) {
+                Text(
+                    text = alt,
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                 )
             }
         }

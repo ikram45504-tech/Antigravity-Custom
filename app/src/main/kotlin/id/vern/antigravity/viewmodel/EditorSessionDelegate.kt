@@ -17,6 +17,12 @@ class EditorSessionDelegate {
     private val mutableActiveTabId = MutableStateFlow<String?>(null)
     val activeTabId: StateFlow<String?> = mutableActiveTabId.asStateFlow()
 
+    private fun isBinaryOrImageExtension(ext: String): Boolean = ext.lowercase() in setOf(
+        "png", "jpg", "jpeg", "gif", "webp", "bmp", "ico", "heic", "heif",
+        "pdf", "zip", "tar", "gz", "7z", "apk", "so", "bin", "wasm",
+        "mp3", "wav", "m4a", "mp4", "webm"
+    )
+
     fun openFile(file: File) {
         val existing = mutableOpenTabs.value.find { it.file.absolutePath == file.absolutePath }
         if (existing != null) {
@@ -25,7 +31,7 @@ class EditorSessionDelegate {
         }
 
         val content = try {
-            if (file.exists() && file.isFile) {
+            if (file.exists() && file.isFile && !isBinaryOrImageExtension(file.extension)) {
                 if (file.length() < 2 * 1024 * 1024) file.readText() else ""
             } else ""
         } catch (_: Exception) {
