@@ -257,7 +257,14 @@ fun WorkspaceScreen(
                                 ActiveToolView.TERMINAL -> TerminalView(modifier = Modifier.fillMaxSize())
                                 ActiveToolView.PREVIEW -> {
                                     val workspacePath by viewModel.workspacePath.collectAsStateWithLifecycle()
-                                    LocalhostPreviewPanel(workspacePath = workspacePath, modifier = Modifier.fillMaxSize())
+                                    LocalhostPreviewPanel(
+                                        workspacePath = workspacePath,
+                                        onSendErrorsToChat = { draft ->
+                                            viewModel.stageDraftInputText(draft)
+                                            activeView = ActiveToolView.CHAT
+                                        },
+                                        modifier = Modifier.fillMaxSize()
+                                    )
                                 }
                                 ActiveToolView.SETTINGS -> SettingsScreen(viewModel = viewModel, onNavigateBack = { activeView = ActiveToolView.CHAT })
                                 else -> ChatScreen(
@@ -627,6 +634,10 @@ fun WorkspaceScreen(
                             ) {
                                 LocalhostPreviewPanel(
                                     workspacePath = workspacePath,
+                                    onSendErrorsToChat = { draft ->
+                                        viewModel.stageDraftInputText(draft)
+                                        activeView = ActiveToolView.CHAT
+                                    },
                                     modifier = Modifier.fillMaxSize()
                                 )
                             }

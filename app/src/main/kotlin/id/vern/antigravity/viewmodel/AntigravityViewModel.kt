@@ -597,6 +597,12 @@ class AntigravityViewModel : ViewModel() {
         mutablePendingInputText.value = null
     }
 
+    fun stageDraftInputText(text: String) {
+        if (text.isNotBlank()) {
+            mutablePendingInputText.value = text
+        }
+    }
+
     private val mutableIsBooting = MutableStateFlow(true)
     val isBooting: StateFlow<Boolean> = mutableIsBooting.asStateFlow()
 

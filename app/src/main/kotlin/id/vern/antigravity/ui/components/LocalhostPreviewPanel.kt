@@ -1,14 +1,21 @@
 package id.vern.antigravity.ui.components
 
 import android.annotation.SuppressLint
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.view.MotionEvent
+import android.webkit.ConsoleMessage
+import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -36,7 +43,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
+import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.PlayArrow
@@ -51,9 +62,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -81,7 +94,8 @@ import java.io.File
 fun LocalhostPreviewPanel(
     workspacePath: String,
     modifier: Modifier = Modifier,
-    initialUrl: String? = null
+    initialUrl: String? = null,
+    onSendErrorsToChat: ((String) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val servers by DevServerManager.servers.collectAsStateWithLifecycle()
@@ -95,6 +109,9 @@ fun LocalhostPreviewPanel(
     }
     var showServerControls by remember { mutableStateOf(true) }
     var expandedLogsServerId by remember { mutableStateOf<String?>(null) }
+    val consoleBuffer = remember { PreviewConsoleBuffer(maxEntries = 80) }
+    var consoleRevision by remember { mutableIntStateOf(0) }
+    var showConsoleDrawer by remember { mutableStateOf(false) }
 
     val defaultUrl = initialUrl?.takeIf { it.isNotBlank() }
         ?: detectedUrls.firstOrNull()
@@ -356,13 +373,69 @@ fun LocalhostPreviewPanel(
                 "http://127.0.0.1:8000"
             )).distinct()
         }
+        val consoleSnapshot = remember(consoleRevision) { consoleBuffer.snapshot() }
+        val consoleErrors = remember(consoleRevision) { consoleBuffer.errorCount() }
+        val consoleWarnings = remember(consoleRevision) { consoleBuffer.warnCount() }
+
         Row(
+            verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             modifier = Modifier
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState())
                 .padding(horizontal = 12.dp, vertical = 2.dp)
         ) {
+            Surface(
+                shape = RoundedCornerShape(6.dp),
+                color = when {
+                    consoleErrors > 0 -> AntigravityRed.copy(alpha = 0.16f)
+                    consoleWarnings > 0 -> Color(0xFFF59E0B).copy(alpha = 0.16f)
+                    showConsoleDrawer -> AntigravityBlue.copy(alpha = 0.18f)
+                    else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+                },
+                border = BorderStroke(
+                    1.dp,
+                    when {
+                        consoleErrors > 0 -> AntigravityRed.copy(alpha = 0.5f)
+                        consoleWarnings > 0 -> Color(0xFFF59E0B).copy(alpha = 0.5f)
+                        showConsoleDrawer -> AntigravityBlue.copy(alpha = 0.5f)
+                        else -> Color.Transparent
+                    }
+                ),
+                modifier = Modifier.clickable { showConsoleDrawer = !showConsoleDrawer }
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.BugReport,
+                        contentDescription = "Console",
+                        tint = when {
+                            consoleErrors > 0 -> AntigravityRed
+                            consoleWarnings > 0 -> Color(0xFFD97706)
+                            else -> MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        modifier = Modifier.size(13.dp)
+                    )
+                    Text(
+                        text = buildString {
+                            append("Console")
+                            if (consoleErrors > 0) append(" · $consoleErrors err")
+                            if (consoleWarnings > 0) append(" · $consoleWarnings warn")
+                        },
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 11.sp,
+                        color = when {
+                            consoleErrors > 0 -> AntigravityRed
+                            consoleWarnings > 0 -> Color(0xFFD97706)
+                            else -> MaterialTheme.colorScheme.onSurfaceVariant
+                        }
+                    )
+                }
+            }
+
             quickUrls.forEach { qUrl ->
                 val isSelected = activeUrl == qUrl
                 Surface(
@@ -382,6 +455,111 @@ fun LocalhostPreviewPanel(
             }
         }
 
+        AnimatedVisibility(visible = showConsoleDrawer) {
+            Surface(
+                shape = RoundedCornerShape(8.dp),
+                color = Color(0xFF090D14),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 4.dp)
+            ) {
+                Column(modifier = Modifier.padding(8.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "Console (${consoleSnapshot.size})",
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color(0xFFE2E8F0)
+                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            TextButton(
+                                onClick = {
+                                    val draft = consoleBuffer.formatForAgent(activeUrl)
+                                    if (draft.isNotEmpty()) {
+                                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                        cm?.setPrimaryClip(ClipData.newPlainText("preview-console", draft))
+                                        Toast.makeText(context, "Console log copied", Toast.LENGTH_SHORT).show()
+                                    }
+                                },
+                                enabled = consoleSnapshot.isNotEmpty(),
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                            ) {
+                                Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(13.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("Copy", fontSize = 11.sp)
+                            }
+                            TextButton(
+                                onClick = {
+                                    consoleBuffer.clear()
+                                    consoleRevision++
+                                },
+                                enabled = consoleSnapshot.isNotEmpty(),
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                            ) {
+                                Icon(Icons.Default.DeleteOutline, contentDescription = null, modifier = Modifier.size(13.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("Clear", fontSize = 11.sp)
+                            }
+                            if (onSendErrorsToChat != null) {
+                                TextButton(
+                                    onClick = {
+                                        val draft = consoleBuffer.formatForAgent(activeUrl)
+                                        if (draft.isNotEmpty()) {
+                                            onSendErrorsToChat(draft)
+                                        }
+                                    },
+                                    enabled = consoleSnapshot.isNotEmpty(),
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                                ) {
+                                    Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, modifier = Modifier.size(13.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("Send to chat", fontSize = 11.sp)
+                                }
+                            }
+                        }
+                    }
+
+                    if (consoleSnapshot.isEmpty()) {
+                        Text(
+                            text = "No console or resource errors captured yet.",
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 10.sp,
+                            color = Color(0xFF94A3B8),
+                            modifier = Modifier.padding(vertical = 6.dp)
+                        )
+                    } else {
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(3.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 140.dp)
+                                .verticalScroll(rememberScrollState())
+                                .padding(top = 4.dp)
+                        ) {
+                            consoleSnapshot.takeLast(40).forEach { entry ->
+                                Text(
+                                    text = entry.formatLine(),
+                                    fontFamily = FontFamily.Monospace,
+                                    fontSize = 10.sp,
+                                    color = when (entry.level) {
+                                        PreviewConsoleLevel.ERROR, PreviewConsoleLevel.HTTP -> Color(0xFFFCA5A5)
+                                        PreviewConsoleLevel.WARN -> Color(0xFFFCD34D)
+                                        PreviewConsoleLevel.INFO -> Color(0xFFCBD5E1)
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         Spacer(modifier = Modifier.height(4.dp))
 
         Box(modifier = Modifier.fillMaxSize().weight(1f)) {
@@ -390,11 +568,11 @@ fun LocalhostPreviewPanel(
                     WebView(ctx).apply {
                         settings.javaScriptEnabled = true
                         settings.domStorageEnabled = true
-                        settings.allowFileAccess = true
-                        settings.allowContentAccess = true
+                        settings.allowFileAccess = false
+                        settings.allowContentAccess = false
                         settings.useWideViewPort = true
                         settings.loadWithOverviewMode = true
-                        settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+                        settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
                         setOnTouchListener { v, event ->
                             when (event.actionMasked) {
                                 MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE ->
@@ -403,6 +581,27 @@ fun LocalhostPreviewPanel(
                                     v.parent?.requestDisallowInterceptTouchEvent(false)
                             }
                             false
+                        }
+                        webChromeClient = object : WebChromeClient() {
+                            override fun onConsoleMessage(consoleMessage: ConsoleMessage?): Boolean {
+                                if (consoleMessage != null) {
+                                    val level = when (consoleMessage.messageLevel()) {
+                                        ConsoleMessage.MessageLevel.ERROR -> PreviewConsoleLevel.ERROR
+                                        ConsoleMessage.MessageLevel.WARNING -> PreviewConsoleLevel.WARN
+                                        else -> PreviewConsoleLevel.INFO
+                                    }
+                                    consoleBuffer.record(
+                                        PreviewConsoleEntry(
+                                            level = level,
+                                            message = consoleMessage.message().orEmpty(),
+                                            source = consoleMessage.sourceId(),
+                                            lineNumber = consoleMessage.lineNumber()
+                                        )
+                                    )
+                                    consoleRevision++
+                                }
+                                return super.onConsoleMessage(consoleMessage)
+                            }
                         }
                         webViewClient = object : WebViewClient() {
                             override fun onPageFinished(view: WebView?, url: String?) {
@@ -414,8 +613,37 @@ fun LocalhostPreviewPanel(
                                 request: WebResourceRequest?,
                                 error: WebResourceError?
                             ) {
+                                val desc = error?.description?.toString() ?: "Unable to connect to $activeUrl"
                                 if (request?.isForMainFrame == true) {
-                                    loadError = error?.description?.toString() ?: "Unable to connect to $activeUrl"
+                                    loadError = desc
+                                } else {
+                                    consoleBuffer.record(
+                                        PreviewConsoleEntry(
+                                            level = PreviewConsoleLevel.ERROR,
+                                            message = desc,
+                                            source = request?.url?.toString()
+                                        )
+                                    )
+                                    consoleRevision++
+                                }
+                            }
+
+                            override fun onReceivedHttpError(
+                                view: WebView?,
+                                request: WebResourceRequest?,
+                                errorResponse: WebResourceResponse?
+                            ) {
+                                val status = errorResponse?.statusCode ?: return
+                                if (status >= 400) {
+                                    val reason = errorResponse.reasonPhrase?.takeIf { it.isNotBlank() } ?: "Error"
+                                    consoleBuffer.record(
+                                        PreviewConsoleEntry(
+                                            level = PreviewConsoleLevel.HTTP,
+                                            message = "HTTP $status $reason",
+                                            source = request?.url?.toString()
+                                        )
+                                    )
+                                    consoleRevision++
                                 }
                             }
                         }
