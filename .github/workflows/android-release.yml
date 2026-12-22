@@ -43,7 +43,7 @@ jobs:
           if [ -n "$KEYSTORE_BASE64" ]; then
             echo "$KEYSTORE_BASE64" | base64 -d > app/KuatoDev.jks
           else
-            echo "::warning::KEYSTORE_BASE64 secret not set; release APK will fall back to debug signing."
+            echo "::warning::KEYSTORE_BASE64 secret not set; app/build.gradle.kts will fall back to bundled app/release.keystore (or debug signing if unavailable)."
           fi
 
       - name: Compile Release APK
