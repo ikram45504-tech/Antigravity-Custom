@@ -13,9 +13,11 @@ import id.vern.antigravity.gateway.SystemGatewayServer
 import id.vern.antigravity.util.AppLogger
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.io.File
 import java.util.concurrent.TimeUnit
@@ -66,6 +68,12 @@ class CoreServerService : Service() {
     private val serviceScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private val wakeLockHolder = WakeLockHolder()
     private var gatewayServer: SystemGatewayServer? = null
+    private val restartPolicy = DaemonRestartPolicy()
+    @Volatile
+    private var isUserStopping = false
+    @Volatile
+    private var exhaustedWarningShown = false
+    private var watchdogJob: Job? = null
 
     inner class LocalBinder : Binder() {
         fun getService(): CoreServerService = this@CoreServerService
@@ -88,16 +96,23 @@ class CoreServerService : Service() {
         when (intent?.action) {
             ACTION_STOP -> {
                 Log.i(TAG, "Stop action requested")
+                isUserStopping = true
+                watchdogJob?.cancel()
+                watchdogJob = null
                 dismissNotification()
                 stopSelf()
                 return START_NOT_STICKY
             }
             ACTION_RESTART -> {
                 Log.i(TAG, "Restart action requested")
+                isUserStopping = false
+                exhaustedWarningShown = false
+                restartPolicy.reset()
                 serviceScope.launch {
                     stopBackgroundDaemonInternal()
                     startBackgroundDaemonInternal()
                 }
+                startDaemonWatchdog()
                 ForegroundNotification.update(this, getString(R.string.notification_engine_running))
             }
             ACTION_VOICE_ACTIVE -> {
@@ -133,6 +148,9 @@ class CoreServerService : Service() {
 
     override fun onDestroy() {
         Log.i(TAG, "Destroying CoreServerService...")
+        isUserStopping = true
+        watchdogJob?.cancel()
+        watchdogJob = null
         dismissNotification()
         serviceScope.cancel()
         Thread {
@@ -179,7 +197,74 @@ class CoreServerService : Service() {
     private fun startBackgroundDaemon() {
         serviceScope.launch {
             delay(1500)
-            startBackgroundDaemonInternal()
+            if (!isUserStopping) {
+                startBackgroundDaemonInternal()
+                startDaemonWatchdog()
+            }
+        }
+    }
+
+    private fun daemonPidFile(): File =
+        File(filesDir, "home/.gemini/antigravity-app/daemon/daemon.pid")
+
+    private fun isDaemonAlive(): Boolean {
+        val pidFile = daemonPidFile()
+        if (!pidFile.isFile) return false
+        val pid = runCatching { DaemonWatchdog.parsePid(pidFile.readText(Charsets.UTF_8)) }.getOrNull()
+            ?: return false
+        val cmdlineFile = File("/proc/$pid/cmdline")
+        if (!cmdlineFile.canRead()) return false
+        val cmdline = runCatching { cmdlineFile.readText(Charsets.UTF_8) }.getOrNull() ?: return false
+        return DaemonWatchdog.isCmdlineMatchingDaemon(cmdline)
+    }
+
+    private fun startDaemonWatchdog() {
+        if (watchdogJob?.isActive == true) return
+        watchdogJob = serviceScope.launch {
+            while (isActive && !isUserStopping) {
+                delay(DaemonWatchdog.CHECK_INTERVAL_MS)
+                if (isUserStopping) break
+                val daemonBin = File(filesDir, "usr/bin/agy-daemon")
+                if (!daemonBin.canExecute()) continue
+
+                if (isDaemonAlive()) {
+                    if (restartPolicy.currentAttempts() > 0 || exhaustedWarningShown) {
+                        exhaustedWarningShown = false
+                        restartPolicy.onHealthy()
+                        ForegroundNotification.update(
+                            this@CoreServerService,
+                            getString(R.string.notification_engine_running)
+                        )
+                    } else {
+                        restartPolicy.onHealthy()
+                    }
+                    continue
+                }
+
+                when (val decision = restartPolicy.onDead(System.currentTimeMillis())) {
+                    is RestartDecision.WaitBackoff -> {
+                        AppLogger.d(
+                            "DaemonWatchdog",
+                            "agy-daemon not running; waiting ${decision.remainingMs}ms backoff before retry"
+                        )
+                    }
+                    is RestartDecision.RestartNow -> {
+                        AppLogger.d(
+                            "DaemonWatchdog",
+                            "agy-daemon stopped; restart attempt ${decision.attempt}/${DaemonWatchdog.MAX_RESTART_ATTEMPTS} (next backoff ${decision.nextBackoffMs}ms)"
+                        )
+                        startBackgroundDaemonInternal()
+                    }
+                    is RestartDecision.Exhausted -> {
+                        if (!exhaustedWarningShown) {
+                            exhaustedWarningShown = true
+                            val warning = "Background daemon stopped after ${decision.attempts} retries — tap Restart"
+                            AppLogger.e("DaemonWatchdog", warning)
+                            ForegroundNotification.update(this@CoreServerService, warning)
+                        }
+                    }
+                }
+            }
         }
     }
 
