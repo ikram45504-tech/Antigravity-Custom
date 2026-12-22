@@ -17,7 +17,16 @@ object AppLogger {
     private const val ROTATED_LOG_FILE_NAME = "app.log.1"
 
     private val bearerRegex = Regex("""(?i)(Bearer\s+)[A-Za-z0-9._\-~+/]+=*""")
-    private val tokenPrefixRegex = Regex("""\b(gh[po]_[A-Za-z0-9_]+|ya29\.[A-Za-z0-9._\-]+)""")
+    private val tokenPrefixRegex = Regex(
+        """\b(gh[pousr]_[A-Za-z0-9_]{10,}|github_pat_[A-Za-z0-9_]{15,}|ya29\.[A-Za-z0-9._\-]+|AIza[0-9A-Za-z_\-]{20,}|sk-(?:proj-|ant-)?[A-Za-z0-9_\-]{16,}|sbp_[A-Za-z0-9]{16,}|vcp_[A-Za-z0-9]{16,})"""
+    )
+    private val jwtRegex = Regex("""\beyJ[A-Za-z0-9_\-]{10,}\.eyJ[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}\b""")
+    private val queryOrKvSecretRegex = Regex(
+        """(?i)((?:api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|password|authorization|cf[_-]?api[_-]?token)\s*[:=]\s*["']?)(?!Bearer\s|\[REDACTED)([^\s"'&,;}{]{6,})"""
+    )
+    private val pemPrivateKeyRegex = Regex(
+        """-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----"""
+    )
 
     private var logHandler: ((String, String, Boolean) -> Unit)? = null
     @Volatile
@@ -44,8 +53,11 @@ object AppLogger {
 
     internal fun redactSecrets(input: String): String {
         return input
+            .replace(pemPrivateKeyRegex, "[REDACTED_PRIVATE_KEY]")
             .replace(bearerRegex, "$1[REDACTED]")
             .replace(tokenPrefixRegex, "[REDACTED]")
+            .replace(jwtRegex, "[REDACTED_JWT]")
+            .replace(queryOrKvSecretRegex, "$1[REDACTED]")
     }
 
     private fun applyOwnerOnlyPermissions(file: File) {
